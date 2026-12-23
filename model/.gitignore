@@ -1,0 +1,12 @@
+.env
+ml
+.venv-serve/
+.venv-train/
+__pycache__/
+data/*
+!data/.gitkeep
+artifacts/*
+!artifacts/.gitkeep
+.ipynb_checkpoints/
+
+settings.py

@@ -1,0 +1,9 @@
+.git
+ml
+.env
+.venv-serve
+.venv-train
+data
+notebooks
+evaluation
+__pycache__

@@ -1,0 +1,15 @@
+services:
+  model:
+    build: .
+    env_file: .env
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./artifacts:/app/artifacts:ro      # trained classifier
+      - hf_cache:/root/.cache/huggingface  # embedding model download
+      - easyocr_cache:/root/.EasyOCR       # OCR model download
+    restart: unless-stopped
+
+volumes:
+  hf_cache:
+  easyocr_cache:

@@ -1,0 +1,23 @@
+services:
+  api:
+    build:
+      args:
+        REQUIREMENTS: prod
+    command: sh -c "python manage.py migrate && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2"
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+    volumes: !reset []
+  worker:
+    build:
+      args:
+        REQUIREMENTS: prod
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+    volumes: !reset []
+  beat:
+    build:
+      args:
+        REQUIREMENTS: prod
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+    volumes: !reset []
