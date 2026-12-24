@@ -1,0 +1,8 @@
+{% autoescape off %}
+Hello {{ name }},
+
+Thank you for registering with {{ site_name }}. Confirm your email address:
+{{ link }}
+
+The link works once and expires in {{ hours }} hours. If you did not register, ignore this email.
+{% endautoescape %}

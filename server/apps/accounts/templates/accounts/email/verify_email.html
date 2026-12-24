@@ -1,0 +1,7 @@
+{% extends "accounts/email/base.html" %}
+{% block content %}
+<p>Hello {{ name }},</p>
+<p>Thank you for registering. Please confirm your email address to start checking content.</p>
+<p style="margin:24px 0;"><a href="{{ link }}" style="background:#2563eb;color:#ffffff;padding:12px 20px;border-radius:6px;text-decoration:none;display:inline-block;">Verify my email</a></p>
+<p>The link works once and expires in {{ hours }} hours. If you did not register, ignore this email.</p>
+{% endblock %}
