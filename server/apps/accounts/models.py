@@ -1,2 +1,92 @@
+import uuid
+from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
+from django.db import models
+from django.db.models.functions import Lower
+from django.utils import timezone
 
+from .managers import UserManager
+from .validators import validate_email_length, validate_full_name
 
+# Role model for user roles
+class Role(models.TextChoices):
+    USER = "user", "User"
+    ADMIN = "admin", "Admin"
+    SUPER_ADMIN =  "super_admin", "Super Admin"
+
+# Status model for user status
+class Status(models.TextChoices):
+    ACTIVE = "active", "Active"
+    SUSPENDED = "suspended", "Suspended"
+    DELETED = "deleted", "Deleted"
+
+# User model for custom user authentication
+class User(AbstractBaseUser, PermissionsMixin):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    full_name = models.CharField(max_length=100, validators=[validate_full_name])
+    email = models.EmailField(max_length=254, unique=True, validators=[validate_email_length])  
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.USER)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    is_active = models.BooleanField(default=True)
+    is_staff = models.BooleanField(default=False)
+    is_email_verified = models.BooleanField(default=False)
+    google_subject = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    failed_login_count = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    privacy_accepted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    
+    objects = UserManager() # Custom user manager for handling user creation and management
+    
+    USERNAME_FIELD = "email" # Set email as the unique identifier for authentication
+    REQUIRED_FIELDS = ["full_name"] # Set full_name as a required field for user creation
+    
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(email=Lower("email")), name="email_lowercase"
+            ),
+        ]   
+    
+    # Save method override to ensure email is stored in lowercase and stripped of whitespace
+    def save(self, *args, **kwargs):
+        self.email = (self.email or "").strip().lower()
+        super().save(*args, **kwargs)  
+
+    # String representation of the User model
+    def __str__(self):
+        return self.email
+    
+    # Property to check if the user is a super admin
+    @property
+    def is_super_admin(self) -> bool:
+        return self.role == Role.SUPER_ADMIN
+    
+    # Property to check if the user has an admin role (either admin or super admin)
+    @property
+    def is_admin_role(self) -> bool:
+        """True for admins and super admins."""
+        return self.role in (Role.ADMIN, Role.SUPER_ADMIN)
+    
+    # Property to check if the user account is locked based on the locked_until field 
+    @property
+    def is_locked(self) -> bool:
+        return self.locked_until is not None and self.locked_until > timezone.now()
+    
+    # Property to check if the user can sign in based on their active status, account status, and lock status
+    @property
+    def can_sign_in(self) -> bool:
+        return self.is_active and self.status == Status.ACTIVE and not self.is_locked
+    
+
+# UserProfile model for storing additional user information
+class UserProfile(models.Model):
+    """Created automatically when a user is created."""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
+    bio = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    # String representation of the UserProfile model
+    def __str__(self):
+        return f"Profile of {self.user.email}"    
