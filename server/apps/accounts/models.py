@@ -90,3 +90,37 @@ class UserProfile(models.Model):
     # String representation of the UserProfile model
     def __str__(self):
         return f"Profile of {self.user.email}"    
+
+# One time token model 
+class OneTimeToken(models.Model):
+    """Model for one-time tokens used for email verification, password reset, and admin invites."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        abstract = True
+
+    @property
+    def is_valid(self) -> bool:
+        return self.used_at is None and self.expires_at > timezone.now()
+
+
+# Token models for email verification, inheriting from OneTimeToken
+class EmailVerificationToken(OneTimeToken):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="verification_tokens")
+
+
+# Token models for password reset, inheriting from OneTimeToken
+class PasswordResetToken(OneTimeToken):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="reset_tokens")
+
+
+
+# Token models for admin invites, inheriting from OneTimeToken
+class AdminInviteToken(OneTimeToken):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="invite_tokens")
