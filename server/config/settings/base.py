@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 import environ
 from datetime import timedelta
+from celery.schedules import crontab
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
