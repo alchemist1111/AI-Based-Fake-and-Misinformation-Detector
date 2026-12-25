@@ -1,0 +1,8 @@
+{% autoescape off %}
+Hello {{ name }},
+
+{{ invited_by }} has invited you to be an administrator of {{ site_name }}. Set your password to activate your account:
+{{ link }}
+
+The link works once and expires in {{ hours }} hours. If you were not expecting this invitation, ignore this email.
+{% endautoescape %}

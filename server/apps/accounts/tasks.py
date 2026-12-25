@@ -1,0 +1,94 @@
+import logging
+from smtplib import SMTPException
+
+from celery import shared_task
+from django.conf import settings
+from django.core.mail import EmailMultiAlternatives
+from django.template.loader import render_to_string
+
+from . import tokens
+from .models import User
+
+logger = logging.getLogger(__name__)
+
+
+# Helper functions for sending emails and generating links
+def _send(to: str, subject: str, template: str, context: dict) -> None:
+    context = {"site_name": "Fake News Detector", **context}
+    text = render_to_string(f"accounts/email/{template}.txt", context)
+    html = render_to_string(f"accounts/email/{template}.html", context)
+    message = EmailMultiAlternatives(subject, text, settings.DEFAULT_FROM_EMAIL, [to])
+    message.attach_alternative(html, "text/html")
+    message.send()
+
+
+# Helper function to generate a link with a token for email verification, password reset, and admin invites
+def _link(path: str, raw_token: str) -> str:
+    return f"{settings.FRONTEND_URL.rstrip('/')}/{path}?token={raw_token}"
+
+
+# Retry configuration for Celery tasks that send emails
+_RETRY = {
+    "autoretry_for": (SMTPException, OSError),
+    "retry_backoff": 30,
+    "max_retries": 4,
+    "acks_late": True,
+}
+
+
+# Celery task for sending email cerification
+@shared_task(bind=True, **_RETRY)
+def send_verification_email(self, user_id: str) -> None:
+    user = User.objects.get(pk=user_id)
+    if user.is_email_verified:
+        return
+    raw = tokens.create_verification_token(user)
+    _send(
+        user.email,
+        "Verify your email address",
+        "verify_email",
+        {"name": user.full_name, "link": _link("verify-email", raw), "hours": 24},
+    )
+
+
+# Celery task for sending password reset email
+@shared_task(bind=True, **_RETRY)
+def send_password_reset_email(self, user_id: str) -> None:
+    user = User.objects.get(pk=user_id)
+    if not user.is_active or user.status != "active":
+        return  
+    raw = tokens.create_reset_token(user)
+    _send(
+        user.email,
+        "Reset your password",
+        "reset_password",
+        {"name": user.full_name, "link": _link("reset-password", raw), "minutes": 60},
+    )
+
+
+# Celery task for sending admin invite email
+@shared_task(bind=True, **_RETRY)
+def send_admin_invite_email(self, user_id: str, invited_by_name: str) -> None:
+    user = User.objects.get(pk=user_id)
+    if user.is_active:
+        return 
+    raw = tokens.create_invite_token(user)
+    _send(
+        user.email,
+        "You have been invited as an administrator",
+        "admin_invite",
+        {
+            "name": user.full_name,
+            "invited_by": invited_by_name,
+            "link": _link("accept-invite", raw),
+            "hours": 72,
+        },
+    )
+
+
+# Celery task for purging old tokens
+@shared_task
+def purge_old_tokens() -> int:
+    deleted = tokens.purge_old_tokens()
+    logger.info("Deleted %s old tokens", deleted)
+    return deleted
