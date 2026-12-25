@@ -169,6 +169,19 @@ CACHES = {
     }
 }
 
+# Lifetimes of the one-time tokens
+VERIFICATION_TOKEN_LIFETIME = timedelta(hours=24)
+PASSWORD_RESET_TOKEN_LIFETIME = timedelta(hours=1)
+ADMIN_INVITE_TOKEN_LIFETIME = timedelta(hours=72)
+TOKEN_RETENTION = timedelta(days=7)
+
+# Session length (idle time) per role
+REFRESH_TOKEN_LIFETIME_BY_ROLE = {
+    "user": timedelta(minutes=30),
+    "admin": timedelta(minutes=15),
+    "super_admin": timedelta(minutes=15),
+}
+
 # Client (Vercel) and API (Render) are on different domains
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
