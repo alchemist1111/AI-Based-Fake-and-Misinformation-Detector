@@ -1,13 +1,13 @@
 import logging
 from smtplib import SMTPException
-
+from django.utils import timezone
 from celery import shared_task
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 
 from . import tokens
-from .models import User
+from .models import User, SignInLog
 
 logger = logging.getLogger(__name__)
 
@@ -91,4 +91,12 @@ def send_admin_invite_email(self, user_id: str, invited_by_name: str) -> None:
 def purge_old_tokens() -> int:
     deleted = tokens.purge_old_tokens()
     logger.info("Deleted %s old tokens", deleted)
+    return deleted
+
+
+@shared_task
+def purge_old_sign_in_logs() -> int:
+    cutoff = timezone.now() - settings.SIGN_IN_LOG_RETENTION
+    deleted = SignInLog.objects.filter(created_at__lt=cutoff).delete()[0]
+    logger.info("Deleted %s old sign-in log rows", deleted)
     return deleted
