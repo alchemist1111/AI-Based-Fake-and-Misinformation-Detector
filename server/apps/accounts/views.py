@@ -1,16 +1,23 @@
 import logging
+
+from django.conf import settings
 from django.db import transaction
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.throttling import BaseThrottle, ScopedRateThrottle
 from rest_framework.views import APIView
-from . import tasks, tokens
-from .models import EmailVerificationToken, User
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from . import services, tasks, tokens
+from .models import EmailVerificationToken, Status, User
 from .serializers import (
+    LoginSerializer,
     RegisterSerializer,
     ResendVerificationSerializer,
     UserSerializer,
+    UserUpdateSerializer,
     VerifyEmailSerializer,
 )
 from .throttles import ResendVerificationThrottle
@@ -101,3 +108,110 @@ class ResendVerificationView(PublicView):
             {"message": "If this address has an unverified account, we have sent a new link."},
             status=status.HTTP_202_ACCEPTED,
         )
+
+
+# Sign-in, sessions and the signed-in user views
+def _set_refresh_cookie(response, user, refresh: str) -> None:
+    response.set_cookie(
+        settings.REFRESH_COOKIE_NAME,
+        refresh,
+        max_age=int(settings.REFRESH_TOKEN_LIFETIME_BY_ROLE[user.role].total_seconds()),
+        path=settings.REFRESH_COOKIE_PATH,
+        httponly=True, 
+        secure=not settings.DEBUG,
+        samesite="Strict",
+    )
+
+
+def _clear_refresh_cookie(response) -> None:
+    response.delete_cookie(
+        settings.REFRESH_COOKIE_NAME, path=settings.REFRESH_COOKIE_PATH, samesite="Strict"
+    )
+
+
+def _session_response(user, status_code=status.HTTP_200_OK) -> Response:
+    """The access token goes in the body while the refresh token goes in the cookie only."""
+    pair = tokens.issue_login_tokens(user)
+    response = Response({"access": pair["access"], "user": UserSerializer(user).data}, status_code)
+    _set_refresh_cookie(response, user, pair["refresh"])
+    return response
+
+
+def _error(detail: str, code: str, status_code: int) -> Response:
+    return Response({"detail": detail, "code": code}, status=status_code)
+
+
+class LoginView(PublicView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        serializer = LoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            user = services.sign_in_with_password(
+                email=serializer.validated_data["email"],
+                password=serializer.validated_data["password"],
+                ip=BaseThrottle().get_ident(request),
+                user_agent=request.META.get("HTTP_USER_AGENT", ""),
+            )
+        except services.SignInError as error:
+            return _error(error.message, error.code, error.status_code)
+        return _session_response(user)
+
+
+class RefreshView(PublicView):
+    """Swaps the refresh cookie for a new access token and a new refresh cookie.
+        - The old refresh token is revoked, and the new one lasts the role's session time again, so a session ends after that much inactivity.
+    """
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "token"
+
+    def post(self, request):
+        raw = request.COOKIES.get(settings.REFRESH_COOKIE_NAME)
+        if not raw:
+            return _error("Please sign in.", "no_session", status.HTTP_401_UNAUTHORIZED)
+        try:
+            old = RefreshToken(raw)  # refuses a bad, expired or revoked token
+            user = User.objects.filter(pk=old["user_id"]).first()
+        except TokenError:
+            response = _error("Please sign in again.", "session_ended", 401)
+            _clear_refresh_cookie(response)
+            return response
+        if user is None or not user.is_active or user.status != Status.ACTIVE:
+            if user is not None:
+                tokens.revoke_all_refresh_tokens(user)
+            response = _error("Please sign in again.", "session_ended", 401)
+            _clear_refresh_cookie(response)
+            return response
+        old.blacklist()
+        return _session_response(user)
+
+
+class LogoutView(PublicView):
+    """Ends the session on the server and removes the cookie."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "token"
+
+    def post(self, request):
+        raw = request.COOKIES.get(settings.REFRESH_COOKIE_NAME)
+        if raw:
+            tokens.revoke_refresh_token(raw)
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        _clear_refresh_cookie(response)
+        return response
+
+
+class MeView(APIView):
+    """The signed-in user's own account."""
+
+    def get(self, request):
+        return Response(UserSerializer(request.user).data)
+
+    def patch(self, request):
+        serializer = UserUpdateSerializer(request.user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(UserSerializer(request.user).data)
