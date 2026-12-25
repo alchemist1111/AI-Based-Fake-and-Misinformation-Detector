@@ -124,3 +124,32 @@ class PasswordResetToken(OneTimeToken):
 # Token models for admin invites, inheriting from OneTimeToken
 class AdminInviteToken(OneTimeToken):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="invite_tokens")
+
+
+# Sign in log activity
+class SignInLog(models.Model):
+    """Every sign-in attempt, successful or not. 
+        - The password is never recorded.
+    """
+
+    class Method(models.TextChoices):
+        PASSWORD = "password", "Password"
+        GOOGLE = "google", "Google"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="sign_in_logs")
+    email_attempted = models.CharField(max_length=254, blank=True)
+    method = models.CharField(max_length=10, choices=Method.choices)
+    success = models.BooleanField()
+    failure_reason = models.CharField(max_length=30, null=True, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, editable=False, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["email_attempted", "created_at"])]
+
+    def __str__(self):
+        outcome = "ok" if self.success else self.failure_reason
+        return f"{self.method} {outcome} {self.email_attempted}"

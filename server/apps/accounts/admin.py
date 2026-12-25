@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
-from .models import User, UserProfile
+from .models import User, UserProfile, SignInLog
 
 # ProfileInline class to display UserProfile inline in the User admin interface
 class ProfileInline(admin.StackedInline):
@@ -33,3 +33,18 @@ class UserAdmin(DjangoUserAdmin):
     add_fieldsets = (
         (None, {"classes": ("wide",), "fields": ("email", "full_name", "password1", "password2")}),
     )
+
+@admin.register(SignInLog)
+class SignInLogAdmin(admin.ModelAdmin):
+    list_display = [
+        "created_at", "email_attempted", "method", "success", "failure_reason", "ip_address",
+    ]
+    list_filter = ["success", "method", "failure_reason"]
+    search_fields = ["email_attempted", "ip_address"]
+    ordering = ["-created_at"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

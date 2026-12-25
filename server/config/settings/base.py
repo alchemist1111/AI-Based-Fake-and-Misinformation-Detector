@@ -140,7 +140,10 @@ REST_FRAMEWORK = {
     ],        
     "DEFAULT_AUTHENTICATION_CLASSES": [
             "rest_framework_simplejwt.authentication.JWTAuthentication"
-    ],        
+    ],  
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.accounts.authentication.ActiveJWTAuthentication"
+    ],      
     "DEFAULT_RENDERER_CLASSES": [
             "rest_framework.renderers.JSONRenderer",
             "rest_framework.renderers.BrowsableAPIRenderer"
@@ -154,6 +157,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "register": "10/hour",
         "resend_verification": "3/hour",
+        "login": "10/minute",
+        "token": "30/minute",
     },
     
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -182,6 +187,15 @@ REFRESH_TOKEN_LIFETIME_BY_ROLE = {
     "super_admin": timedelta(minutes=15),
 }
 
+# Sign-in lock rule
+LOGIN_MAX_FAILURES = 5
+LOGIN_LOCK_DURATION = timedelta(minutes=15)
+SIGN_IN_LOG_RETENTION = timedelta(days=365)
+
+# The refresh token travels in an HttpOnly cookie that scripts cannot read
+REFRESH_COOKIE_NAME = "refresh_token"
+REFRESH_COOKIE_PATH = "/api/auth/"
+
 # Client (Vercel) and API (Render) are on different domains
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
@@ -194,7 +208,14 @@ CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", default="")
 CELERY_TASK_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_ACKS_LATE = True
-CELERY_TASK_TIME_LIMIT = 190  # slightly above the 180 s sum of step limits
+CELERY_TASK_TIME_LIMIT = 190  
+
+CELERY_BEAT_SCHEDULE = {
+    "purge-old-sign-in-logs": {
+        "task": "apps.accounts.tasks.purge_old_sign_in_logs",
+        "schedule": crontab(hour=3, minute=10),
+    }
+}
 
 # Model service (runs separately, on Contabo)
 MODEL_SERVICE_URL = env("MODEL_SERVICE_URL", default="")
