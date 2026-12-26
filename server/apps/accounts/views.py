@@ -22,6 +22,7 @@ from .serializers import (
     UserSerializer,
     UserUpdateSerializer,
     VerifyEmailSerializer,
+    GoogleLoginSerializer,
 )
 from .throttles import PasswordResetAccountThrottle, ResendVerificationThrottle
 
@@ -162,6 +163,29 @@ class LoginView(PublicView):
             return _error(error.message, error.code, error.status_code)
         return _session_response(user)
 
+
+class GoogleLoginView(PublicView):
+    """Signs in with a Google ID token from Google Identity Services on the frontend.
+       - A known Google account signs in, an existing account with the same email is linked, and
+         a new email creates a verified user account once the terms are accepted.
+    """
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        serializer = GoogleLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            user = services.sign_in_with_google(
+                credential=serializer.validated_data["credential"],
+                accept_terms=serializer.validated_data["accept_terms"],
+                ip=BaseThrottle().get_ident(request),
+                user_agent=request.META.get("HTTP_USER_AGENT", ""),
+            )
+        except services.SignInError as error:
+            return _error(error.message, error.code, error.status_code)
+        return _session_response(user)
 
 class RefreshView(PublicView):
     """Swaps the refresh cookie for a new access token and a new refresh cookie.
