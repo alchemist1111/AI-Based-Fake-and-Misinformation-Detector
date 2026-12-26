@@ -132,3 +132,60 @@ class LoginSerializer(serializers.Serializer):
 
     def validate_email(self, value):
         return value.strip().lower()
+
+
+# Password reset and password change serializers
+def _check_new_password(password, confirm, confirm_field):
+    """The same password rules as registration."""
+    if password != confirm:
+        raise serializers.ValidationError(
+            {confirm_field: "The password and its confirmation do not match."}
+        )
+    try:
+        validate_password(password)
+    except DjangoValidationError as error:
+        raise serializers.ValidationError({"password": list(error.messages)}) from error
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=200)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        _check_new_password(attrs["password"], attrs["password_confirm"], "password_confirm")
+        return attrs
+
+
+class PasswordChangeSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_current_password(self, value):
+        if not self.context["user"].check_password(value):
+            raise serializers.ValidationError("The current password is incorrect.")
+        return value
+
+    def validate(self, attrs):
+        if attrs["new_password"] == attrs["current_password"]:
+            raise serializers.ValidationError(
+                {"new_password": "The new password must be different from the current one."}
+            )
+        try:
+            _check_new_password(
+                attrs["new_password"], attrs["new_password_confirm"], "new_password_confirm"
+            )
+        except serializers.ValidationError as error:
+            detail = error.detail
+            if "password" in detail:  # report a rule failure under new_password
+                detail = {"new_password": detail["password"]}
+            raise serializers.ValidationError(detail) from error
+        return attrs    
