@@ -266,7 +266,7 @@ MAILERS = {
 EMAIL_DEFAULT_FROM_EMAIL = env('EMAIL_DEFAULT_FROM_EMAIL', default="Auth Service <no-reply@localhost>")
 
 # Social login configuration
-GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")
+GOOGLE_OAUTH_CLIENT_ID = env("GOOGLE_OAUTH_CLIENT_ID", default="")
 GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", default="")
 
 
