@@ -159,6 +159,9 @@ REST_FRAMEWORK = {
         "resend_verification": "3/hour",
         "login": "10/minute",
         "token": "30/minute",
+        "password_reset_ip": "10/hour",
+        "password_reset_account": "3/hour",
+        "password_change": "5/hour",
     },
     
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",

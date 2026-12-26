@@ -39,7 +39,7 @@ class SignInLogAdmin(admin.ModelAdmin):
     list_display = [
         "created_at", "email_attempted", "method", "success", "failure_reason", "ip_address",
     ]
-    list_filter = ["success", "method", "failure_reason"]
+    list_filter = ["event", "success", "method", "failure_reason"]
     search_fields = ["email_attempted", "ip_address"]
     ordering = ["-created_at"]
 

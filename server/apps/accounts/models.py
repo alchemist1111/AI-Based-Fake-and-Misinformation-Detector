@@ -135,11 +135,18 @@ class SignInLog(models.Model):
     class Method(models.TextChoices):
         PASSWORD = "password", "Password"
         GOOGLE = "google", "Google"
+    
+    class Event(models.TextChoices):
+        SIGN_IN = "sign_in", "Sign-in attempt"
+        RESET_REQUESTED = "reset_requested", "Password reset requested"
+        RESET_COMPLETED = "reset_completed", "Password reset completed"
+        PASSWORD_CHANGED = "password_changed", "Password changed"    
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="sign_in_logs")
     email_attempted = models.CharField(max_length=254, blank=True)
     method = models.CharField(max_length=10, choices=Method.choices)
+    event = models.CharField(max_length=20, choices=Event.choices, default=Event.SIGN_IN)
     success = models.BooleanField()
     failure_reason = models.CharField(max_length=30, null=True, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
