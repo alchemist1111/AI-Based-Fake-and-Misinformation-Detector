@@ -11,16 +11,19 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from . import services, tasks, tokens
-from .models import EmailVerificationToken, Status, User
+from .models import EmailVerificationToken, PasswordResetToken, SignInLog, Status, User
 from .serializers import (
     LoginSerializer,
+    PasswordChangeSerializer,
+    PasswordResetConfirmSerializer,
+    PasswordResetRequestSerializer,
     RegisterSerializer,
     ResendVerificationSerializer,
     UserSerializer,
     UserUpdateSerializer,
     VerifyEmailSerializer,
 )
-from .throttles import ResendVerificationThrottle
+from .throttles import PasswordResetAccountThrottle, ResendVerificationThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -215,3 +218,91 @@ class MeView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(UserSerializer(request.user).data)
+
+
+# Password reset and password change views
+def _client(request):
+    return BaseThrottle().get_ident(request), request.META.get("HTTP_USER_AGENT", "")
+
+
+class PasswordResetRequestView(PublicView):
+    """Always gives the same answer, so it cannot be used to find out who has an account."""
+
+    throttle_classes = [ScopedRateThrottle, PasswordResetAccountThrottle]
+    throttle_scope = "password_reset_ip"
+
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+        user = User.objects.filter(email=email).first()
+        ip, user_agent = _client(request)
+        services.log_event(user, email, SignInLog.Event.RESET_REQUESTED, ip, user_agent)
+        if user:
+            # The task sends a link, or a Google notice, or nothing for a deactivated account
+            queue_email(tasks.send_password_reset_email, str(user.id))
+        return Response(
+            {"message": "If an account exists for this address, we have sent an email."},
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+
+class PasswordResetConfirmView(PublicView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "token"
+
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)  # the password rules are checked first
+        ip, user_agent = _client(request)
+        try:
+            with transaction.atomic():
+                user = tokens.consume_one_time_token(
+                    PasswordResetToken, serializer.validated_data["token"]
+                )
+                if not user.is_active or user.status != Status.ACTIVE:
+                    raise tokens.InvalidToken  # nothing is saved, the token is not used up
+                user.set_password(serializer.validated_data["password"])
+                user.failed_login_count = 0
+                user.locked_until = None  # a reset clears any sign-in lock
+                user.save(update_fields=["password", "failed_login_count", "locked_until"])
+                tokens.revoke_all_refresh_tokens(user)  # end every session
+                services.log_event(
+                    user, user.email, SignInLog.Event.RESET_COMPLETED, ip, user_agent
+                )
+                queue_email(tasks.send_password_changed_email, str(user.id))
+        except tokens.InvalidToken:
+            return _error(
+                "This link is invalid, expired or already used. Please ask for a new one.",
+                "invalid_token",
+                status.HTTP_400_BAD_REQUEST,
+            )
+        return Response({"message": "Your password has been changed. You can now sign in."})
+
+
+class PasswordChangeView(APIView):
+    """A signed-in user changes their own password."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_change"
+
+    def post(self, request):
+        user = request.user
+        if not user.has_usable_password():
+            return _error(
+                "This account signs in with Google and has no password.",
+                "no_password_set",
+                status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = PasswordChangeSerializer(data=request.data, context={"user": user})
+        serializer.is_valid(raise_exception=True)
+        ip, user_agent = _client(request)
+        with transaction.atomic():
+            user.set_password(serializer.validated_data["new_password"])
+            user.save(update_fields=["password"])
+            tokens.revoke_all_refresh_tokens(user)  # every other device is signed out
+            services.log_event(user, user.email, SignInLog.Event.PASSWORD_CHANGED, ip, user_agent)
+            queue_email(tasks.send_password_changed_email, str(user.id))
+        response = _session_response(user)  # this device stays signed in with a new session
+        response.data["message"] = "Your password has been changed."
+        return response
