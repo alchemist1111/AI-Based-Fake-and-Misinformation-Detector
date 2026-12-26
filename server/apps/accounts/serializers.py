@@ -189,3 +189,8 @@ class PasswordChangeSerializer(serializers.Serializer):
                 detail = {"new_password": detail["password"]}
             raise serializers.ValidationError(detail) from error
         return attrs    
+
+
+class GoogleLoginSerializer(serializers.Serializer):
+    credential = serializers.CharField(max_length=4096, trim_whitespace=True)
+    accept_terms = serializers.BooleanField(required=False, default=False) # Needed only when the Google sign-in creates a new account
