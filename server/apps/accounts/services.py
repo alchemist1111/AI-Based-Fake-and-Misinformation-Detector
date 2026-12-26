@@ -3,6 +3,9 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import SignInLog, Status, User
+from . import tokens
+from .google import GoogleNotConfigured, GoogleTokenError, verify_google_id_token
+from .validators import validate_full_name
 
 
 class SignInError(Exception):
@@ -31,11 +34,11 @@ DEACTIVATED = SignInError(
 )
 
 
-def _log(user, email, success, reason, ip, user_agent):
+def _log(user, email, success, reason, ip, user_agent, method=SignInLog.Method.PASSWORD):
     SignInLog.objects.create(
         user=user,
         email_attempted=email[:254],
-        method=SignInLog.Method.PASSWORD,
+        method=method,
         success=success,
         failure_reason=reason,
         ip_address=ip,
@@ -91,6 +94,115 @@ def sign_in_with_password(*, email, password, ip=None, user_agent=""):
     email = (email or "").strip().lower()
     with transaction.atomic():
         user, error = _attempt(email, password, ip, user_agent)
+    if error:
+        raise error
+    return user
+
+
+GOOGLE_FAILED = SignInError(
+    "google_sign_in_failed", "Google sign-in failed. Please try again.", 401
+)
+GOOGLE_EMAIL_UNVERIFIED = SignInError(
+    "google_email_not_verified", "Google has not verified this email address.", 403
+)
+GOOGLE_MISMATCH = SignInError(
+    "google_account_mismatch",
+    "This email is already linked to a different Google account.",
+    403,
+)
+GOOGLE_UNAVAILABLE = SignInError(
+    "google_unavailable", "Google sign-in is not available right now.", 503
+)
+TERMS_REQUIRED = SignInError(
+    "terms_not_accepted",
+    "You must accept the terms of use and the privacy notice to create an account.",
+    400,
+)
+INVITE_PENDING = SignInError(
+    "invite_pending", "Please accept your invitation from the email first.", 403
+)
+
+
+def _display_name(claims, email):
+    """A valid full name from the Google profile, or a safe fallback."""
+    candidates = [
+        claims.get("name"),
+        email.split("@")[0].replace(".", " ").replace("_", " ").title(),
+    ]
+    for candidate in candidates:
+        name = " ".join(str(candidate or "").split())[:100].strip()
+        try:
+            validate_full_name(name)
+        except Exception:  
+            continue
+        return name
+    return "Google User"
+
+
+def _google_attempt(claims, accept_terms, ip, user_agent):
+    """Returns (user, None) or (None, error). Never raises, so the log is always saved."""
+    google = SignInLog.Method.GOOGLE
+    email = str(claims.get("email", "")).strip().lower()
+    subject = str(claims.get("sub", ""))
+    if not email or not subject:
+        _log(None, email, False, "invalid_token", ip, user_agent, google)
+        return None, GOOGLE_FAILED
+    if claims.get("email_verified") is not True:
+        _log(None, email, False, "google_email_unverified", ip, user_agent, google)
+        return None, GOOGLE_EMAIL_UNVERIFIED
+
+    user = User.objects.select_for_update().filter(google_subject=subject).first()
+    if user is None:
+        user = User.objects.select_for_update().filter(email=email).first()
+
+    if user is None:
+        if not accept_terms:
+            _log(None, email, False, "terms_not_accepted", ip, user_agent, google)
+            return None, TERMS_REQUIRED
+        user = User.objects.create_user(
+            email,
+            _display_name(claims, email),
+            None,  # no password: this account signs in with Google
+            is_email_verified=True,  # Google verified the address
+            google_subject=subject,
+            privacy_accepted_at=timezone.now(),
+        )
+    else:
+        if not user.is_active or user.status != Status.ACTIVE:
+            pending = user.role != "user" and not user.is_active and user.status == Status.ACTIVE
+            reason = (
+                "invite_pending" if pending and not user.has_usable_password() else "deactivated"
+            )
+            _log(user, email, False, reason, ip, user_agent, google)
+            return None, (INVITE_PENDING if reason == "invite_pending" else DEACTIVATED)
+        if user.google_subject and user.google_subject != subject:
+            _log(user, email, False, "google_mismatch", ip, user_agent, google)
+            return None, GOOGLE_MISMATCH
+        if not user.google_subject:
+            user.google_subject = subject  # link to the existing account
+            if not user.is_email_verified:
+                # Someone may have registered this address with a password they chose, before
+                # its owner proved it. The password is removed and every session ended.
+                user.set_unusable_password()
+                user.is_email_verified = True
+                tokens.revoke_all_refresh_tokens(user)
+
+    user.last_login = timezone.now()
+    user.save()
+    _log(user, email, True, None, ip, user_agent, google)
+    return user, None
+
+
+def sign_in_with_google(*, credential, accept_terms=False, ip=None, user_agent=""):
+    try:
+        claims = verify_google_id_token(credential)
+    except GoogleNotConfigured:
+        raise GOOGLE_UNAVAILABLE from None
+    except GoogleTokenError:
+        _log(None, "", False, "invalid_token", ip, user_agent, SignInLog.Method.GOOGLE)
+        raise GOOGLE_FAILED from None
+    with transaction.atomic():
+        user, error = _google_attempt(claims, accept_terms, ip, user_agent)
     if error:
         raise error
     return user
