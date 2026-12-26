@@ -1,0 +1,7 @@
+{% autoescape off %}
+Hello {{ name }},
+
+Someone asked to reset the password for this {{ site_name }} account. This account signs in with Google and has no password, so there is nothing to reset.
+
+To sign in, choose "Sign in with Google" on the sign-in screen. If you did not ask for this, ignore this email.
+{% endautoescape %}
