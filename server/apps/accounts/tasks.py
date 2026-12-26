@@ -1,7 +1,7 @@
 import logging
 from smtplib import SMTPException
 from django.utils import timezone
-from celery import shared_task
+from celery import Task, shared_task
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
@@ -27,6 +27,13 @@ def _link(path: str, raw_token: str) -> str:
     return f"{settings.FRONTEND_URL.rstrip('/')}/{path}?token={raw_token}"
 
 
+class EmailTask(Task):
+    """An email task that records the failure when every retry has failed."""
+
+    def on_failure(self, exc, task_id, args, kwargs, einfo):
+        logger.error("Email task %s failed for %s: %s", self.name, args, exc)
+        
+        
 # Retry configuration for Celery tasks that send emails
 _RETRY = {
     "autoretry_for": (SMTPException, OSError),
@@ -37,7 +44,7 @@ _RETRY = {
 
 
 # Celery task for sending email cerification
-@shared_task(bind=True, **_RETRY)
+@shared_task(bind=True, base=EmailTask, **_RETRY)
 def send_verification_email(self, user_id: str) -> None:
     user = User.objects.get(pk=user_id)
     if user.is_email_verified:
@@ -52,11 +59,15 @@ def send_verification_email(self, user_id: str) -> None:
 
 
 # Celery task for sending password reset email
-@shared_task(bind=True, **_RETRY)
+@shared_task(bind=True, base=EmailTask, **_RETRY)
 def send_password_reset_email(self, user_id: str) -> None:
     user = User.objects.get(pk=user_id)
     if not user.is_active or user.status != "active":
-        return  
+        return  # no link for a deactivated account
+    if not user.has_usable_password():
+        # A Google account has no password to reset
+        _send(user.email, "Sign in with Google", "google_account", {"name": user.full_name})
+        return
     raw = tokens.create_reset_token(user)
     _send(
         user.email,
@@ -65,9 +76,20 @@ def send_password_reset_email(self, user_id: str) -> None:
         {"name": user.full_name, "link": _link("reset-password", raw), "minutes": 60},
     )
 
+# Celery task for sending password changed email
+@shared_task(bind=True, base=EmailTask, **_RETRY)
+def send_password_changed_email(self, user_id: str) -> None:
+    user = User.objects.get(pk=user_id)
+    when = timezone.localtime().strftime("%d %B %Y at %H:%M")
+    _send(
+        user.email,
+        "Your password was changed",
+        "password_changed",
+        {"name": user.full_name, "when": when},
+    )
 
 # Celery task for sending admin invite email
-@shared_task(bind=True, **_RETRY)
+@shared_task(bind=True, base=EmailTask, **_RETRY)
 def send_admin_invite_email(self, user_id: str, invited_by_name: str) -> None:
     user = User.objects.get(pk=user_id)
     if user.is_active:

@@ -94,3 +94,16 @@ def sign_in_with_password(*, email, password, ip=None, user_agent=""):
     if error:
         raise error
     return user
+
+
+def log_event(user, email, event, ip=None, user_agent="", success=True):
+    """Record a password event (reset requested, reset completed, password changed)."""
+    SignInLog.objects.create(
+        user=user,
+        email_attempted=(email or "")[:254],
+        method=SignInLog.Method.PASSWORD,
+        event=event,
+        success=success,
+        ip_address=ip,
+        user_agent=(user_agent or "")[:255],
+    )
