@@ -4,7 +4,7 @@ from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import User, UserProfile
+from .models import Role, Status, User, UserProfile
 from .validators import validate_full_name
 
 
@@ -36,10 +36,23 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class AdminUserSerializer(UserSerializer):
-    """Serializer for the User model used in the admin panel, including additional fields."""
+    """What an admin sees in the user list: adds the account state."""
+
+    is_pending_invite = serializers.BooleanField(read_only=True)
+    has_google = serializers.SerializerMethodField()
+
+    def get_has_google(self, user) -> bool:
+        return bool(user.google_subject)
 
     class Meta(UserSerializer.Meta):
-        fields = [*UserSerializer.Meta.fields, "status", "is_active", "locked_until"]
+        fields = [
+            *UserSerializer.Meta.fields,
+            "status",
+            "is_active",
+            "is_pending_invite",
+            "has_google",
+            "locked_until",
+        ]
         read_only_fields = fields
 
 
@@ -224,3 +237,26 @@ class AcceptInviteSerializer(serializers.Serializer):
     def validate(self, attrs):
         _check_new_password(attrs["password"], attrs["password_confirm"], "password_confirm")
         return attrs    
+
+
+#                        User management 
+
+class UserListQuerySerializer(serializers.Serializer):
+    """The filters, search and order of the user list."""
+
+    ORDERINGS = ("created_at", "full_name", "email", "last_login")
+
+    search = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    role = serializers.ChoiceField(choices=Role.choices, required=False)
+    status = serializers.ChoiceField(choices=Status.choices, required=False)
+    is_email_verified = serializers.ChoiceField(choices=["true", "false"], required=False)
+    ordering = serializers.CharField(required=False, default="-created_at")
+
+    def validate_ordering(self, value):
+        if value.lstrip("-") not in self.ORDERINGS:
+            raise serializers.ValidationError(f"Order by one of: {', '.join(self.ORDERINGS)}.")
+        return value
+
+
+class UserStatusSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Status.choices)
