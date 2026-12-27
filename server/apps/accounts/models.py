@@ -141,7 +141,8 @@ class SignInLog(models.Model):
         SIGN_IN = "sign_in", "Sign-in attempt"
         RESET_REQUESTED = "reset_requested", "Password reset requested"
         RESET_COMPLETED = "reset_completed", "Password reset completed"
-        PASSWORD_CHANGED = "password_changed", "Password changed"    
+        PASSWORD_CHANGED = "password_changed", "Password changed"  
+        INVITE_ACCEPTED = "invite_accepted", "Admin invitation accepted"  
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="sign_in_logs")

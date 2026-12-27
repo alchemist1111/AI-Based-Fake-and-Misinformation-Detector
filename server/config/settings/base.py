@@ -162,6 +162,7 @@ REST_FRAMEWORK = {
         "password_reset_ip": "10/hour",
         "password_reset_account": "3/hour",
         "password_change": "5/hour",
+        "admin_invite": "20/hour",
     },
     
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
