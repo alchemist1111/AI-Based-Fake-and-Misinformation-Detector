@@ -226,14 +226,59 @@ def sign_in_with_google(*, credential, nonce, accept_terms=False, ip=None, user_
     return user
 
 
-def log_event(user, email, event, ip=None, user_agent="", success=True):
-    """Record a password event (reset requested, reset completed, password changed)."""
+def log_event( user, email, event, ip=None, user_agent="", success=True, reason=None, actor=None, detail=""):
+    """Record an account event: password events, refused requests, status changes."""
     SignInLog.objects.create(
         user=user,
+        actor=actor,
         email_attempted=(email or "")[:254],
         method=SignInLog.Method.PASSWORD,
         event=event,
         success=success,
+        failure_reason=reason,
+        detail=detail[:200],
         ip_address=ip,
         user_agent=(user_agent or "")[:255],
     )
+
+class StatusChangeError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+def check_can_manage(actor, target) -> None:
+    """Who may switch whose account on or off. Raises StatusChangeError if the actor may not."""
+    if actor.pk == target.pk:
+        raise StatusChangeError("cannot_manage_self", "You cannot change your own account status.")
+    if target.role == "super_admin":
+        raise StatusChangeError("not_allowed", "The super admin account cannot be changed here.")
+    if actor.role != "super_admin" and target.role != "user":
+        raise StatusChangeError("not_allowed", "Only the super admin can manage admin accounts.")
+
+
+def set_user_status(target, new_status, actor, ip=None, user_agent=""):
+    """Suspend, delete or restore an account.
+       - Leaving the active state ends every session of the account at once. An invited admin who
+         has not set a password stays switched off when restored, until the invitation is accepted.
+    """
+    with transaction.atomic():
+        target = User.objects.select_for_update().get(pk=target.pk)
+        old = target.status
+        target.status = new_status
+        target.is_active = new_status == Status.ACTIVE and (
+            target.has_usable_password() or bool(target.google_subject)
+        )
+        target.save(update_fields=["status", "is_active"])
+        if new_status != Status.ACTIVE:
+            tokens.revoke_all_refresh_tokens(target)
+        log_event(
+            target,
+            target.email,
+            SignInLog.Event.STATUS_CHANGED,
+            ip,
+            user_agent,
+            actor=actor,
+            detail=f"{old} -> {new_status}",
+        )
+    return target
