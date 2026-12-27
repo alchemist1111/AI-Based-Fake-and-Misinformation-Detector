@@ -194,3 +194,33 @@ class PasswordChangeSerializer(serializers.Serializer):
 class GoogleLoginSerializer(serializers.Serializer):
     credential = serializers.CharField(max_length=4096, trim_whitespace=True)
     accept_terms = serializers.BooleanField(required=False, default=False) # Needed only when the Google sign-in creates a new account
+    
+
+#                       Admin invitation 
+
+
+class InviteAdminSerializer(serializers.Serializer):
+    """What the super admin sends to invite an admin."""
+
+    email = serializers.EmailField(max_length=254)
+    full_name = serializers.CharField(max_length=100)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def validate_full_name(self, value):
+        value = " ".join(value.split())
+        validate_full_name(value)
+        return value
+
+
+class AcceptInviteSerializer(serializers.Serializer):
+    """The invited admin sets a password. The same rules as registration."""
+
+    token = serializers.CharField(max_length=200)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        _check_new_password(attrs["password"], attrs["password_confirm"], "password_confirm")
+        return attrs    
