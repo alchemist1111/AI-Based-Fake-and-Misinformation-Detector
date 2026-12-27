@@ -17,4 +17,7 @@ urlpatterns = [
     path("password-reset/request/", views.PasswordResetRequestView.as_view(), name="password-reset-request",),
     path("password-reset/confirm/", views.PasswordResetConfirmView.as_view(), name="password-reset-confirm",),
     path("password/change/", views.PasswordChangeView.as_view(), name="password-change"),
+    
+    path("admin/invite/", views.InviteAdminView.as_view(), name="admin-invite"),
+    path("admin/accept-invite/", views.AcceptInviteView.as_view(), name="admin-accept-invite"),
 ]
