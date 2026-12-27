@@ -73,6 +73,16 @@ class User(AbstractBaseUser, PermissionsMixin):
     def is_locked(self) -> bool:
         return self.locked_until is not None and self.locked_until > timezone.now()
     
+    @property
+    def is_pending_invite(self):
+        """An invited admin who has not yest set a password."""
+        return (
+            self.role == Role.ADMIN
+            and not self.is_active
+            and self.status == Status.ACTIVE
+            and not self.has_usable_password()
+        )
+    
     # Property to check if the user can sign in based on their active status, account status, and lock status
     @property
     def can_sign_in(self) -> bool:
@@ -143,14 +153,18 @@ class SignInLog(models.Model):
         RESET_COMPLETED = "reset_completed", "Password reset completed"
         PASSWORD_CHANGED = "password_changed", "Password changed"  
         INVITE_ACCEPTED = "invite_accepted", "Admin invitation accepted"  
+        ACCESS_DENIED = "access_denied", "Access refused"
+        STATUS_CHANGED = "status_changed", "Account status changed"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="sign_in_logs")
+    actor = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="actions_logged")
     email_attempted = models.CharField(max_length=254, blank=True)
     method = models.CharField(max_length=10, choices=Method.choices)
     event = models.CharField(max_length=20, choices=Event.choices, default=Event.SIGN_IN)
     success = models.BooleanField()
     failure_reason = models.CharField(max_length=30, null=True, blank=True)
+    detail = models.CharField(max_length=200, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(default=timezone.now, editable=False, db_index=True)
