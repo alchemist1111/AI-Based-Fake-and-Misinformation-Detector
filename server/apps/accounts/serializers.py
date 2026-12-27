@@ -11,7 +11,7 @@ from .validators import validate_full_name
 class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
-        fields = ["created_at", "updated_at"]
+        fields = ["picture_url", "created_at", "updated_at"]
         read_only_fields = fields
 
 

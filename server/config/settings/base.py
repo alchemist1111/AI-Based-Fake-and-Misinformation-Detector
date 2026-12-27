@@ -267,7 +267,10 @@ EMAIL_DEFAULT_FROM_EMAIL = env('EMAIL_DEFAULT_FROM_EMAIL', default="Auth Service
 
 # Social login configuration
 GOOGLE_OAUTH_CLIENT_ID = env("GOOGLE_OAUTH_CLIENT_ID", default="")
-GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", default="")
+GOOGLE_OAUTH_CLIENT_SECRET = env("GOOGLE_OAUTH_CLIENT_SECRET", default="")
+GOOGLE_NONCE_COOKIE_NAME = "google_nonce"
+GOOGLE_NONCE_COOKIE_PATH = "/api/auth/google/"
+GOOGLE_NONCE_LIFETIME = 300  # seconds
 
 
 

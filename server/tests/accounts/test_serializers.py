@@ -23,7 +23,7 @@ def test_user_serializer_hides_secrets():
     }  # fmt: skip
     assert "password" not in data and "google_subject" not in data
     assert "failed_login_count" not in data
-    assert set(data["profile"]) == {"created_at", "updated_at"}
+    assert set(data["profile"]) == {"picture_url", "created_at", "updated_at"}
 
 
 def test_admin_serializer_adds_account_state_but_not_password():

@@ -4,7 +4,14 @@ from django.utils import timezone
 
 from .models import SignInLog, Status, User
 from . import tokens
-from .google import GoogleNotConfigured, GoogleTokenError, verify_google_id_token
+from .google import (
+    GoogleNotConfigured,
+    GoogleTokenError,
+    clean_picture_url,
+    consume_nonce,
+    restore_nonce,
+    verify_google_id_token,
+)
 from .validators import validate_full_name
 
 
@@ -139,17 +146,24 @@ def _display_name(claims, email):
     return "Google User"
 
 
-def _google_attempt(claims, accept_terms, ip, user_agent):
+def _google_attempt(claims, accept_terms, nonce, ip, user_agent):
     """Returns (user, None) or (None, error). Never raises, so the log is always saved."""
     google = SignInLog.Method.GOOGLE
     email = str(claims.get("email", "")).strip().lower()
     subject = str(claims.get("sub", ""))
+    if not consume_nonce(claims.get("nonce"), nonce):
+        _log(None, email, False, "invalid_nonce", ip, user_agent, google)
+        return None, GOOGLE_FAILED
     if not email or not subject:
         _log(None, email, False, "invalid_token", ip, user_agent, google)
         return None, GOOGLE_FAILED
     if claims.get("email_verified") is not True:
         _log(None, email, False, "google_email_unverified", ip, user_agent, google)
         return None, GOOGLE_EMAIL_UNVERIFIED
+    if not accept_terms:
+        _log(None, email, False, "terms_not_accepted", ip, user_agent, google)
+        restore_nonce(claims["nonce"])  # the same token is sent again with the terms
+        return None, TERMS_REQUIRED
 
     user = User.objects.select_for_update().filter(google_subject=subject).first()
     if user is None:
@@ -189,11 +203,15 @@ def _google_attempt(claims, accept_terms, ip, user_agent):
 
     user.last_login = timezone.now()
     user.save()
+    picture = clean_picture_url(claims.get("picture"))
+    if picture and user.profile.picture_url != picture:
+        user.profile.picture_url = picture
+        user.profile.save(update_fields=["picture_url", "updated_at"])
     _log(user, email, True, None, ip, user_agent, google)
     return user, None
 
 
-def sign_in_with_google(*, credential, accept_terms=False, ip=None, user_agent=""):
+def sign_in_with_google(*, credential, nonce, accept_terms=False, ip=None, user_agent=""):
     try:
         claims = verify_google_id_token(credential)
     except GoogleNotConfigured:
@@ -202,7 +220,7 @@ def sign_in_with_google(*, credential, accept_terms=False, ip=None, user_agent="
         _log(None, "", False, "invalid_token", ip, user_agent, SignInLog.Method.GOOGLE)
         raise GOOGLE_FAILED from None
     with transaction.atomic():
-        user, error = _google_attempt(claims, accept_terms, ip, user_agent)
+        user, error = _google_attempt(claims, accept_terms, nonce, ip, user_agent)
     if error:
         raise error
     return user

@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from . import services, tasks, tokens
+from . import google, services, tasks, tokens
 from .models import EmailVerificationToken, PasswordResetToken, SignInLog, Status, User
 from .serializers import (
     LoginSerializer,
@@ -164,6 +164,36 @@ class LoginView(PublicView):
         return _session_response(user)
 
 
+def _clear_nonce_cookie(response) -> None:
+    response.delete_cookie(
+        settings.GOOGLE_NONCE_COOKIE_NAME, path=settings.GOOGLE_NONCE_COOKIE_PATH, samesite="Strict"
+    )
+
+
+class GoogleNonceView(PublicView):
+    """Gives the frontend a single-use nonce to pass to Google, and keeps a copy in a cookie.
+        - The ID token must come back with this nonce, which proves it was requested by this
+          browser for this sign-in and stops a stolen token from being replayed.
+    """
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "token"
+
+    def post(self, request):
+        nonce = google.create_nonce()
+        response = Response({"nonce": nonce})
+        response.set_cookie(
+            settings.GOOGLE_NONCE_COOKIE_NAME,
+            nonce,
+            max_age=settings.GOOGLE_NONCE_LIFETIME,
+            path=settings.GOOGLE_NONCE_COOKIE_PATH,
+            httponly=True,
+            secure=not settings.DEBUG,
+            samesite="Strict",
+        )
+        return response
+
+
 class GoogleLoginView(PublicView):
     """Signs in with a Google ID token from Google Identity Services on the frontend.
        - A known Google account signs in, an existing account with the same email is linked, and
@@ -179,13 +209,19 @@ class GoogleLoginView(PublicView):
         try:
             user = services.sign_in_with_google(
                 credential=serializer.validated_data["credential"],
+                nonce=request.COOKIES.get(settings.GOOGLE_NONCE_COOKIE_NAME),
                 accept_terms=serializer.validated_data["accept_terms"],
                 ip=BaseThrottle().get_ident(request),
                 user_agent=request.META.get("HTTP_USER_AGENT", ""),
             )
         except services.SignInError as error:
-            return _error(error.message, error.code, error.status_code)
-        return _session_response(user)
+            response = _error(error.message, error.code, error.status_code)
+            if error.code != "terms_not_accepted":  # that one is retried with the same token
+                _clear_nonce_cookie(response)
+            return response
+        response = _session_response(user)
+        _clear_nonce_cookie(response)  # the nonce is used up
+        return response
 
 class RefreshView(PublicView):
     """Swaps the refresh cookie for a new access token and a new refresh cookie.

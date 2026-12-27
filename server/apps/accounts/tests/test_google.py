@@ -10,6 +10,7 @@ pytestmark = pytest.mark.django_db
 
 GOOGLE = "/api/auth/google/"
 REFRESH = "/api/auth/refresh/"
+NONCE = "/api/auth/google/nonce/"
 CLAIMS = {
     "sub": "1234567890",
     "email": "Jane@Example.com",
@@ -24,21 +25,26 @@ def api():
 
 
 @pytest.fixture
-def as_google(monkeypatch):
-    """Makes the token check return the given claims, or raise."""
+def as_google(monkeypatch, api):
+    """Makes the token check return the given claims, or raise.
+        - The nonce in the claims is the one the nonce endpoint last gave this browser.
+    """
 
     def use(claims=None, error=None):
         def fake(token):
             if error:
                 raise error
-            return {**CLAIMS, **(claims or {})}
+            nonce = api.cookies["google_nonce"].value if "google_nonce" in api.cookies else None
+            return {**CLAIMS, "nonce": nonce, **(claims or {})}
 
         monkeypatch.setattr("apps.accounts.services.verify_google_id_token", fake)
 
     return use
 
 
-def post(api, accept_terms=True, credential="a-google-token"):
+def post(api, accept_terms=True, credential="a-google-token", fresh_nonce=True):
+    if fresh_nonce:
+        api.post(NONCE)
     return api.post(GOOGLE, {"credential": credential, "accept_terms": accept_terms}, format="json")
 
 
@@ -195,3 +201,128 @@ def test_google_attempts_share_the_login_rate_limit(api, as_google):
     as_google(error=GoogleTokenError("bad"))
     codes = [post(api).status_code for _ in range(11)]
     assert codes[:10] == [401] * 10 and codes[10] == 429
+
+
+#                     Nonce tests
+
+
+def test_the_nonce_endpoint_gives_a_nonce_and_sets_a_cookie(api):
+    response = api.post(NONCE)
+    nonce = response.json()["nonce"]
+    assert len(nonce) >= 40
+    cookie = response.cookies["google_nonce"]
+    assert cookie.value == nonce and cookie["httponly"] and cookie["path"] == "/api/auth/google/"
+    assert api.post(NONCE).json()["nonce"] != nonce
+
+
+def test_a_token_without_a_nonce_is_refused(api, as_google):
+    as_google({"nonce": None})
+    response = post(api)
+    assert response.status_code == 401 and not User.objects.exists()
+    assert SignInLog.objects.get().failure_reason == "invalid_nonce"
+
+
+def test_a_token_with_a_nonce_we_never_issued_is_refused(api, as_google):
+    as_google({"nonce": "made-up-by-someone"})
+    api.cookies["google_nonce"] = "made-up-by-someone"
+    response = post(api, fresh_nonce=False)
+    assert response.status_code == 401 and not User.objects.exists()
+
+
+def test_a_token_whose_nonce_differs_from_the_cookie_is_refused(api, as_google):
+    other_browser_nonce = APIClient().post(NONCE).json()["nonce"]
+    as_google({"nonce": other_browser_nonce})
+    assert post(api).status_code == 401  # this browser's cookie has a different nonce
+
+
+def test_a_missing_nonce_cookie_is_refused(api, as_google):
+    as_google({"nonce": APIClient().post(NONCE).json()["nonce"]})
+    assert post(api, fresh_nonce=False).status_code == 401
+
+
+def test_a_nonce_works_only_once(api, as_google):
+    as_google()
+    first = post(api)
+    assert first.status_code == 200
+    replay = APIClient()
+    replay.cookies["google_nonce"] = api.cookies["google_nonce"].value
+    # the stolen token and its nonce, replayed from another client
+    nonce = api.cookies["google_nonce"].value
+    as_google({"nonce": nonce})
+    replay_response = replay.post(GOOGLE, {"credential": "x", "accept_terms": True}, format="json")
+    assert replay_response.status_code == 401
+
+
+def test_an_expired_nonce_is_refused(api, as_google):
+    from django.core.cache import cache
+
+    as_google()
+    api.post(NONCE)
+    cache.clear()  # the nonce has expired
+    assert post(api, fresh_nonce=False).status_code == 401
+
+
+def test_the_terms_step_can_reuse_the_same_token(api, as_google):
+    as_google()
+    first = post(api, accept_terms=False)
+    assert first.json()["code"] == "terms_not_accepted"
+    second = post(api, accept_terms=True, fresh_nonce=False)  # same nonce, same token
+    assert second.status_code == 200 and User.objects.count() == 1
+
+
+def test_a_successful_sign_in_clears_the_nonce_cookie(api, as_google):
+    as_google()
+    response = post(api)
+    assert response.cookies["google_nonce"].value == ""
+
+
+#                  Profile picture tests
+
+PICTURE = "https://lh3.googleusercontent.com/a/photo=s96-c"
+
+
+def test_the_google_picture_link_is_stored_and_shown(api, as_google):
+    as_google({"picture": PICTURE})
+    response = post(api)
+    assert User.objects.get().profile.picture_url == PICTURE
+    assert response.json()["user"]["profile"]["picture_url"] == PICTURE
+
+
+def test_the_picture_link_is_refreshed_on_each_google_sign_in(api, as_google):
+    as_google({"picture": PICTURE})
+    post(api)
+    new = "https://lh3.googleusercontent.com/a/other=s96-c"
+    as_google({"picture": new})
+    post(api, accept_terms=False)
+    assert User.objects.get().profile.picture_url == new
+
+
+def test_a_missing_picture_keeps_the_old_one(api, as_google):
+    as_google({"picture": PICTURE})
+    post(api)
+    as_google({"picture": None})
+    post(api, accept_terms=False)
+    assert User.objects.get().profile.picture_url == PICTURE
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "http://lh3.googleusercontent.com/a/photo",
+        "https://evil.example.com/photo.png",
+        "https://googleusercontent.com.evil.example/photo",
+        "javascript:alert(1)",
+        "https://lh3.googleusercontent.com/" + "a" * 600,
+    ],
+)
+def test_other_picture_links_are_not_stored(api, as_google, link):
+    as_google({"picture": link})
+    assert post(api).status_code == 200
+    assert User.objects.get().profile.picture_url == ""
+
+
+def test_a_linked_password_account_also_gets_the_picture(api, as_google):
+    User.objects.create_user("jane@example.com", "Jane Doe", "Sunshine2026", is_email_verified=True)
+    as_google({"picture": PICTURE})
+    post(api, accept_terms=False)
+    assert User.objects.get().profile.picture_url == PICTURE

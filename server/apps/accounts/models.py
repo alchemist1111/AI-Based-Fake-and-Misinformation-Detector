@@ -83,6 +83,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 class UserProfile(models.Model):
     """Created automatically when a user is created."""
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
+    picture_url = models.URLField(max_length=500, blank=True)
     bio = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
