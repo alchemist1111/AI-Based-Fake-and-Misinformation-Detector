@@ -11,8 +11,20 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from . import google, services, tasks, tokens
-from .models import EmailVerificationToken, PasswordResetToken, SignInLog, Status, User
+from .models import (
+    AdminInviteToken,
+    EmailVerificationToken,
+    PasswordResetToken,
+    Role,
+    SignInLog,
+    Status,
+    User,
+)
 from .serializers import (
+    AcceptInviteSerializer,
+    AdminUserSerializer,
+    GoogleLoginSerializer,
+    InviteAdminSerializer,
     LoginSerializer,
     PasswordChangeSerializer,
     PasswordResetConfirmSerializer,
@@ -22,9 +34,9 @@ from .serializers import (
     UserSerializer,
     UserUpdateSerializer,
     VerifyEmailSerializer,
-    GoogleLoginSerializer,
 )
 from .throttles import PasswordResetAccountThrottle, ResendVerificationThrottle
+from .permissions import IsSuperAdmin
 
 logger = logging.getLogger(__name__)
 
@@ -366,3 +378,88 @@ class PasswordChangeView(APIView):
         response = _session_response(user)  # this device stays signed in with a new session
         response.data["message"] = "Your password has been changed."
         return response
+
+
+#                      Admin invitation 
+
+
+def _is_pending_admin(user) -> bool:
+    """An invited admin who has not set a password yet."""
+    return (
+        user.role == Role.ADMIN
+        and not user.is_active
+        and user.status == Status.ACTIVE
+        and not user.has_usable_password()
+    )
+
+
+class InviteAdminView(APIView):
+    """The super admin invites an admin by email.
+        - The admin account is created switched off, with no password. The invitation email has a
+          link that works once. Inviting the same address again sends a fresh link.
+    """
+
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "admin_invite"
+
+    def post(self, request):
+        serializer = InviteAdminSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+        full_name = serializer.validated_data["full_name"]
+        with transaction.atomic():
+            existing = User.objects.select_for_update().filter(email=email).first()
+            if existing is None:
+                admin = User.objects.create_pending_admin(email, full_name)
+                created = True
+            elif _is_pending_admin(existing):
+                admin, created = existing, False  # the invitation is sent again
+            else:
+                return _error(
+                    "An account with this email already exists.",
+                    "account_exists",
+                    status.HTTP_400_BAD_REQUEST,
+                )
+            queue_email(tasks.send_admin_invite_email, str(admin.id), request.user.full_name)
+        return Response(
+            {
+                "message": f"An invitation has been sent to {admin.email}.",
+                "user": AdminUserSerializer(admin).data,
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class AcceptInviteView(PublicView):
+    """The invited admin sets a password. This switches the account on and uses up the link."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "token"
+
+    def post(self, request):
+        serializer = AcceptInviteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)  # the password rules are checked first
+        ip, user_agent = _client(request)
+        try:
+            with transaction.atomic():
+                user = tokens.consume_one_time_token(
+                    AdminInviteToken, serializer.validated_data["token"]
+                )
+                if not _is_pending_admin(user):
+                    raise tokens.InvalidToken  # already accepted, or the account was disabled
+                user.set_password(serializer.validated_data["password"])
+                user.is_active = True
+                user.is_email_verified = True  # the invitation email proved the address
+                user.save(update_fields=["password", "is_active", "is_email_verified"])
+                services.log_event(
+                    user, user.email, SignInLog.Event.INVITE_ACCEPTED, ip, user_agent
+                )
+        except tokens.InvalidToken:
+            return _error(
+                "This invitation is invalid, expired or already used. "
+                "Ask the super admin to send a new one.",
+                "invalid_token",
+                status.HTTP_400_BAD_REQUEST,
+            )
+        return Response({"message": "Your account is ready. You can now sign in."})
