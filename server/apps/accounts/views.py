@@ -2,7 +2,9 @@ import logging
 
 from django.conf import settings
 from django.db import transaction
-from rest_framework import status
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from rest_framework import status, generics
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import BaseThrottle, ScopedRateThrottle
@@ -31,12 +33,15 @@ from .serializers import (
     PasswordResetRequestSerializer,
     RegisterSerializer,
     ResendVerificationSerializer,
+    UserListQuerySerializer,
     UserSerializer,
+    UserStatusSerializer,
     UserUpdateSerializer,
     VerifyEmailSerializer,
 )
 from .throttles import PasswordResetAccountThrottle, ResendVerificationThrottle
-from .permissions import IsSuperAdmin
+from .pagination import UserPagination
+from .permissions import IsAdminRole, IsSuperAdmin, record_denied
 
 logger = logging.getLogger(__name__)
 
@@ -382,17 +387,6 @@ class PasswordChangeView(APIView):
 
 #                      Admin invitation 
 
-
-def _is_pending_admin(user) -> bool:
-    """An invited admin who has not set a password yet."""
-    return (
-        user.role == Role.ADMIN
-        and not user.is_active
-        and user.status == Status.ACTIVE
-        and not user.has_usable_password()
-    )
-
-
 class InviteAdminView(APIView):
     """The super admin invites an admin by email.
         - The admin account is created switched off, with no password. The invitation email has a
@@ -413,7 +407,7 @@ class InviteAdminView(APIView):
             if existing is None:
                 admin = User.objects.create_pending_admin(email, full_name)
                 created = True
-            elif _is_pending_admin(existing):
+            elif existing.is_pending_invite:
                 admin, created = existing, False  # the invitation is sent again
             else:
                 return _error(
@@ -446,7 +440,7 @@ class AcceptInviteView(PublicView):
                 user = tokens.consume_one_time_token(
                     AdminInviteToken, serializer.validated_data["token"]
                 )
-                if not _is_pending_admin(user):
+                if not user.is_pending_invite:
                     raise tokens.InvalidToken  # already accepted, or the account was disabled
                 user.set_password(serializer.validated_data["password"])
                 user.is_active = True
@@ -463,3 +457,57 @@ class AcceptInviteView(PublicView):
                 status.HTTP_400_BAD_REQUEST,
             )
         return Response({"message": "Your account is ready. You can now sign in."})
+
+
+#                    Admin User management
+
+class UserListView(generics.ListAPIView):
+    """The user list for admins: 20 per page, with search, filters and ordering."""
+
+    permission_classes = [IsAdminRole]
+    serializer_class = AdminUserSerializer
+    pagination_class = UserPagination
+
+    def get_queryset(self):
+        query = UserListQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        filters = query.validated_data
+        users = User.objects.select_related("profile")
+        if text := filters.get("search", "").strip():
+            users = users.filter(Q(email__icontains=text) | Q(full_name__icontains=text))
+        for field in ("role", "status"):
+            if field in filters:
+                users = users.filter(**{field: filters[field]})
+        if "is_email_verified" in filters:
+            users = users.filter(is_email_verified=filters["is_email_verified"] == "true")
+        return users.order_by(filters["ordering"], "id")  # "id" keeps pages stable
+
+
+class UserDetailView(generics.RetrieveAPIView):
+    permission_classes = [IsAdminRole]
+    serializer_class = AdminUserSerializer
+    queryset = User.objects.select_related("profile")
+
+
+class UserStatusView(APIView):
+    """Suspend, delete or restore an account. Ends the account's sessions straight away.
+       - An admin can manage ordinary users. Only the super admin can manage admins. Nobody can
+         change their own account or the super admin's.
+    """
+
+    permission_classes = [IsAdminRole]
+
+    def post(self, request, pk):
+        target = get_object_or_404(User, pk=pk)
+        serializer = UserStatusSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            services.check_can_manage(request.user, target)
+        except services.StatusChangeError as error:
+            record_denied(request, error.code)
+            return _error(error.message, error.code, status.HTTP_403_FORBIDDEN)
+        ip, user_agent = _client(request)
+        target = services.set_user_status(
+            target, serializer.validated_data["status"], request.user, ip, user_agent
+        )
+        return Response(AdminUserSerializer(target).data)
