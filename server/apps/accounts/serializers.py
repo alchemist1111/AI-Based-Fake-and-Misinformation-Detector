@@ -4,14 +4,14 @@ from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import User, UserProfile
+from .models import Role, Status, User, UserProfile
 from .validators import validate_full_name
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
-        fields = ["created_at", "updated_at"]
+        fields = ["picture_url", "created_at", "updated_at"]
         read_only_fields = fields
 
 
@@ -36,10 +36,23 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class AdminUserSerializer(UserSerializer):
-    """Serializer for the User model used in the admin panel, including additional fields."""
+    """What an admin sees in the user list: adds the account state."""
+
+    is_pending_invite = serializers.BooleanField(read_only=True)
+    has_google = serializers.SerializerMethodField()
+
+    def get_has_google(self, user) -> bool:
+        return bool(user.google_subject)
 
     class Meta(UserSerializer.Meta):
-        fields = [*UserSerializer.Meta.fields, "status", "is_active", "locked_until"]
+        fields = [
+            *UserSerializer.Meta.fields,
+            "status",
+            "is_active",
+            "is_pending_invite",
+            "has_google",
+            "locked_until",
+        ]
         read_only_fields = fields
 
 
@@ -123,3 +136,127 @@ class ResendVerificationSerializer(serializers.Serializer):
 
     def validate_email(self, value):
         return value.strip().lower()
+
+
+# Sign-in serializer
+class LoginSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
+# Password reset and password change serializers
+def _check_new_password(password, confirm, confirm_field):
+    """The same password rules as registration."""
+    if password != confirm:
+        raise serializers.ValidationError(
+            {confirm_field: "The password and its confirmation do not match."}
+        )
+    try:
+        validate_password(password)
+    except DjangoValidationError as error:
+        raise serializers.ValidationError({"password": list(error.messages)}) from error
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=200)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        _check_new_password(attrs["password"], attrs["password_confirm"], "password_confirm")
+        return attrs
+
+
+class PasswordChangeSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_current_password(self, value):
+        if not self.context["user"].check_password(value):
+            raise serializers.ValidationError("The current password is incorrect.")
+        return value
+
+    def validate(self, attrs):
+        if attrs["new_password"] == attrs["current_password"]:
+            raise serializers.ValidationError(
+                {"new_password": "The new password must be different from the current one."}
+            )
+        try:
+            _check_new_password(
+                attrs["new_password"], attrs["new_password_confirm"], "new_password_confirm"
+            )
+        except serializers.ValidationError as error:
+            detail = error.detail
+            if "password" in detail:  # report a rule failure under new_password
+                detail = {"new_password": detail["password"]}
+            raise serializers.ValidationError(detail) from error
+        return attrs    
+
+
+class GoogleLoginSerializer(serializers.Serializer):
+    credential = serializers.CharField(max_length=4096, trim_whitespace=True)
+    accept_terms = serializers.BooleanField(required=False, default=False) # Needed only when the Google sign-in creates a new account
+    
+
+#                       Admin invitation 
+
+
+class InviteAdminSerializer(serializers.Serializer):
+    """What the super admin sends to invite an admin."""
+
+    email = serializers.EmailField(max_length=254)
+    full_name = serializers.CharField(max_length=100)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def validate_full_name(self, value):
+        value = " ".join(value.split())
+        validate_full_name(value)
+        return value
+
+
+class AcceptInviteSerializer(serializers.Serializer):
+    """The invited admin sets a password. The same rules as registration."""
+
+    token = serializers.CharField(max_length=200)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        _check_new_password(attrs["password"], attrs["password_confirm"], "password_confirm")
+        return attrs    
+
+
+#                        User management 
+
+class UserListQuerySerializer(serializers.Serializer):
+    """The filters, search and order of the user list."""
+
+    ORDERINGS = ("created_at", "full_name", "email", "last_login")
+
+    search = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    role = serializers.ChoiceField(choices=Role.choices, required=False)
+    status = serializers.ChoiceField(choices=Status.choices, required=False)
+    is_email_verified = serializers.ChoiceField(choices=["true", "false"], required=False)
+    ordering = serializers.CharField(required=False, default="-created_at")
+
+    def validate_ordering(self, value):
+        if value.lstrip("-") not in self.ORDERINGS:
+            raise serializers.ValidationError(f"Order by one of: {', '.join(self.ORDERINGS)}.")
+        return value
+
+
+class UserStatusSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Status.choices)
