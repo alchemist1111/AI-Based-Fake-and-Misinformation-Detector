@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     environmentOptions: { jsdom: { url: "http://localhost:3000" } },
-    setupFiles: ["./src/test/setup.js"],
+    setupFiles: ["./src/tests/setup.js"],
     restoreMocks: true,
   },
 });

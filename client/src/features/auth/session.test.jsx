@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { Provider } from "react-redux";
 import { describe, expect, it } from "vitest";
 import { makeStore } from "../../store";
-import { server } from "../../test/server";
+import { server } from "../../tests/server";
 import SessionGate from "./SessionGate";
 import { restoreSession } from "./session";
 

@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { sessionStarted } from "../features/auth/authSlice";
-import { server } from "../test/server";
+import { server } from "../tests/server";
 import { makeStore } from "../store";
 import { baseApi } from "./baseApi";
 
