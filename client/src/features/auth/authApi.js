@@ -30,7 +30,7 @@ export const authApi = baseApi.injectEndpoints({
         dispatch(sessionEnded());
       },
     }),
-      getMe: build.query({
+    getMe: build.query({
         query: () => "/auth/me/",
         async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
           try {
@@ -56,4 +56,5 @@ export const {
   useLogoutMutation,
   useVerifyEmailMutation,
   useResendVerificationMutation,
+  useGetMeQuery,
 } = authApi;
