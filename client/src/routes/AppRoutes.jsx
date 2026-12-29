@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import CheckEmailPage from "../features/auth/pages/CheckEmailPage";
 import RegisterPage from "../features/auth/pages/RegisterPage";
+import LoginPage from "../features/auth/pages/LoginPage";
 import VerifyEmailPage from "../features/auth/pages/VerifyEmailPage";
 import HomePage from "../pages/HomePage";
 import NotFoundPage from "../pages/NotFoundPage";
@@ -17,6 +18,7 @@ export default function AppRoutes() {
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="*" element={<NotFoundPage />} />
+      <Route path="/login" element={<LoginPage />} />
     </Routes>
   );
 }
