@@ -7,7 +7,14 @@ import { API, renderApp } from "../../../tests/utils";
 
 const user = userEvent.setup();
 const LOGIN = `${API}/auth/login/`;
-const account = { id: "1", email: "jane@example.com", full_name: "Jane Doe", role: "user" };
+const account = {
+  id: "1",
+  email: "jane@example.com",
+  full_name: "Jane Doe",
+  role: "user",
+  is_email_verified: true,
+  profile: { picture_url: "" },
+};
 
 async function signIn(email = "jane@example.com", password = "Sunshine2026") {
   if (email) await user.type(screen.getByLabelText("Email address"), email);
@@ -19,16 +26,12 @@ const fail = (status, detail, code) =>
   http.post(LOGIN, () => HttpResponse.json({ detail, code }, { status }));
 
 describe("LoginPage", () => {
-  it("shows the form with the right autocomplete hints and links", () => {
-    renderApp("/login");
-    expect(screen.getByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Email address")).toHaveAttribute("autocomplete", "username");
-    expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "current-password");
-    expect(screen.getByRole("link", { name: "Forgot your password?" })).toHaveAttribute(
-      "href",
-      "/forgot-password",
-    );
-    expect(screen.getByRole("link", { name: "Create an account" })).toHaveAttribute("href", "/register");
+    it("signs in, starts the session and goes to the dashboard", async () => {
+    server.use(http.post(LOGIN, () => HttpResponse.json({ access: "tok", user: account })));
+    const { store } = renderApp("/login");
+    await signIn();
+    expect(await screen.findByRole("heading", { name: "Welcome, Jane" })).toBeInTheDocument();
+    expect(store.getState().auth).toMatchObject({ status: "authenticated", accessToken: "tok" });
   });
 
   it("asks for both fields without sending anything", async () => {

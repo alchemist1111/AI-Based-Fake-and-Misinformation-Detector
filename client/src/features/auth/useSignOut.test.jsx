@@ -8,7 +8,19 @@ import { API, renderApp } from "../../tests/utils";
 import { sessionStarted } from "./authSlice";
 
 const user = userEvent.setup();
-const account = { id: "1", email: "jane@example.com", role: "user" };
+const account = {
+  id: "1",
+  email: "jane@example.com",
+  full_name: "Jane Doe",
+  role: "user",
+  is_email_verified: true,
+  profile: { picture_url: "" },
+};
+
+async function signOutFromMenu() {
+  await user.click(screen.getByRole("button", { name: /jane doe/i }));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+}
 
 function signedInStore() {
   const store = makeStore();
@@ -29,7 +41,7 @@ describe("signing out", () => {
     );
     const store = signedInStore();
     renderApp("/", { store });
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await signOutFromMenu();
 
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("You have been signed out.");
@@ -42,7 +54,7 @@ describe("signing out", () => {
     server.use(http.post(`${API}/auth/logout/`, () => HttpResponse.error()));
     const store = signedInStore();
     renderApp("/", { store });
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await signOutFromMenu();
 
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/could not reach the server/i);
@@ -53,7 +65,7 @@ describe("signing out", () => {
     server.use(http.post(`${API}/auth/logout/`, () => new HttpResponse(null, { status: 204 })));
     const store = signedInStore();
     renderApp("/", { store });
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await signOutFromMenu();
     await screen.findByRole("heading", { name: "Sign in" });
     expect(Object.keys(store.getState().api.queries)).toHaveLength(0);
     expect(Object.keys(store.getState().api.mutations)).toHaveLength(0);
