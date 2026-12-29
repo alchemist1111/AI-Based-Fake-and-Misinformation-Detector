@@ -47,7 +47,7 @@ def test_registration_creates_unverified_user_and_sends_email(api, django_captur
     assert user.password != VALID["password"] and user.check_password(VALID["password"])
     assert len(mail.outbox) == 1 and mail.outbox[0].to == ["jane@example.com"]
     body = response.json()
-    assert "password" not in str(body) and body["user"]["email"] == "jane@example.com"
+    assert "'password'" not in str(body) and body["user"]["email"] == "jane@example.com"
 
 
 def test_email_in_any_case_counts_as_the_same_address(api, django_capture_on_commit_callbacks):
