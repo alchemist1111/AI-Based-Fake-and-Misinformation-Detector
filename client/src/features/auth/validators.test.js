@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isValidEmail, validateRegister } from "./validators";
+import { isValidEmail, validateFullName, validateRegister } from "./validators";
 
 const good = {
   full_name: "Jane Doe",
@@ -61,5 +61,15 @@ describe("validateRegister", () => {
 
   it("needs the terms accepted", () => {
     expect(check({ accept_terms: false }).accept_terms).toMatch(/accept/i);
+  });
+});
+
+describe("validateFullName", () => {
+  it("accepts ordinary names and says what is wrong with others", () => {
+    expect(validateFullName("Jane Doe")).toBeNull();
+    expect(validateFullName("  Mary-Ann  O'Neil ")).toBeNull();
+    expect(validateFullName("J")).toMatch(/at least 2/);
+    expect(validateFullName("a".repeat(101))).toMatch(/at most 100/);
+    expect(validateFullName("Jane 3")).toMatch(/only letters/);
   });
 });
