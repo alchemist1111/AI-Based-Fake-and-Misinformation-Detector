@@ -1,5 +1,5 @@
 import { baseApi } from "../../api/baseApi";
-import { sessionEnded, sessionStarted } from "./authSlice";
+import { sessionEnded, sessionStarted, userUpdated } from "./authSlice";
 
 export const authApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
@@ -29,6 +29,17 @@ export const authApi = baseApi.injectEndpoints({
         }
         dispatch(sessionEnded());
       },
+    }),
+      getMe: build.query({
+        query: () => "/auth/me/",
+        async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+          try {
+            const { data } = await queryFulfilled;
+            dispatch(userUpdated(data));
+          } catch {
+            // a 401 is handled by the shared request code; other failures keep what we have
+          }
+        },
     }),
     verifyEmail: build.mutation({
       query: (body) => ({ url: "/auth/verify-email/", method: "POST", body }),
