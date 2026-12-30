@@ -7,3 +7,9 @@ export function formatWait(totalSeconds) {
   const hours = Math.ceil(minutes / 60);
   return `${hours} hour${hours === 1 ? "" : "s"}`;
 }
+
+/** "5 Mar 2026". Empty or missing values give the fallback. */
+export function formatDate(value, fallback = "Never") {
+  if (!value) return fallback;
+  return new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
