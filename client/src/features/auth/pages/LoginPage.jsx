@@ -8,6 +8,7 @@ import TextField from "../../../components/ui/TextField";
 import TextLink from "../../../components/ui/TextLink";
 import { useLoginMutation } from "../authApi";
 import AuthLayout from "../components/AuthLayout";
+import GoogleSignIn from "../google/GoogleSignIn";
 import ResendVerification from "../components/ResendVerification";
 import { isValidEmail } from "../validators";
 
@@ -98,7 +99,7 @@ export default function LoginPage() {
           Sign in
         </Button>
       </form>
-
+      <GoogleSignIn text="signin_with" />
       {failure?.code === "email_not_verified" && (
         <div className="mt-4 border-t border-slate-200 pt-4">
           <ResendVerification email={email.trim()} />
