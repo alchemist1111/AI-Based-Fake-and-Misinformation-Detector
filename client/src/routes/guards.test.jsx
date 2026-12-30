@@ -1,11 +1,13 @@
+import { http, HttpResponse } from "msw";
 import { render, screen } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { sessionStarted } from "../features/auth/authSlice";
 import { makeStore } from "../store";
-import { renderApp } from "../tests/utils";
+import { renderApp, API } from "../tests/utils";
 import { RoleRoute } from "./guards";
+import { server } from "../tests/server";
 
 const account = (role = "user", extra = {}) => ({
   id: "1",
@@ -50,6 +52,46 @@ describe("route guards", () => {
   it("shows the not-found page for an unknown address", () => {
     renderApp("/nothing-here", { store: storeFor(account()) });
     expect(screen.getByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+  });
+
+describe("admin pages", () => {
+    const list = () =>
+      server.use(
+        http.get(`${API}/auth/users/`, () =>
+          HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+        ),
+      );
+
+    it("shows the Users link to an admin", () => {
+      renderApp("/", { store: storeFor(account("admin")) });
+      expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("href", "/admin/users");
+    });
+
+    it("shows the Users page to an admin", async () => {
+      list();
+      renderApp("/admin/users", { store: storeFor(account("admin")) });
+      expect(await screen.findByRole("heading", { name: "Users" })).toBeInTheDocument();
+    });
+
+    it("hides the Users link from an ordinary user", () => {
+      renderApp("/", { store: storeFor(account("user")) });
+      expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
+    });
+
+    it("refuses the Users page to an ordinary user", () => {
+      renderApp("/admin/users", { store: storeFor(account("user")) });
+      expect(screen.getByRole("heading", { name: /do not have access/i })).toBeInTheDocument();
+    });
+
+    it("keeps the invite page for the super admin", () => {
+      renderApp("/admin/invite", { store: storeFor(account("admin")) });
+      expect(screen.getByRole("heading", { name: /do not have access/i })).toBeInTheDocument();
+    });
+
+    it("lets the super admin open the invite page", () => {
+      renderApp("/admin/invite", { store: storeFor(account("super_admin")) });
+      expect(screen.getByRole("heading", { name: "Invite an admin" })).toBeInTheDocument();
+    });
   });
 
   describe("RoleRoute", () => {
