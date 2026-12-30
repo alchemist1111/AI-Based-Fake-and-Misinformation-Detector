@@ -1,16 +1,27 @@
-# React + Vite
+# Fake News Detector: client
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + Vite + Tailwind v4 + Redux Toolkit (RTK Query). The access token lives in memory only; the refresh token is an HttpOnly cookie set by the server.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+    npm install
+    npm run dev
 
-## React Compiler
+The dev server proxies `/api` to the Django server (see `vite.config.js`), so start the server first. Create `.env.local` with:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+    VITE_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 
-## Expanding the ESLint configuration
+## Test and check
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+    npm test
+    npm run lint
+    npm run build
+
+## Deploy (Vercel)
+
+1. Create a Vercel project from this `client` folder (framework: Vite).
+2. In `vercel.json`, replace `YOUR-API-NAME.onrender.com` with the Render hostname of the server.
+3. Set `VITE_GOOGLE_CLIENT_ID` in the Vercel project settings.
+4. In Google Cloud, add the Vercel URL to the OAuth client's Authorized JavaScript origins.
+
+The browser only ever talks to the Vercel origin. Vercel forwards `/api` to Render, so the cookies are first-party.
