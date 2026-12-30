@@ -144,3 +144,27 @@ describe("baseQueryWithReauth", () => {
     expect(seenTokens).toEqual([null]);
   });
 });
+
+describe("refreshing with several tabs open", () => {
+  afterEach(() => {
+    delete navigator.locks;
+  });
+
+  it("takes the browser lock, so tabs refresh one at a time", async () => {
+    const request = vi.fn((_name, callback) => callback());
+    Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+    const store = signedInStore();
+    const result = await store.dispatch(api.endpoints.ping.initiate(1));
+    expect(result.data).toBeDefined();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toBe("fnd-refresh-session");
+    expect(refreshCalls).toBe(1);
+  });
+
+  it("still refreshes in a browser without locks", async () => {
+    const store = signedInStore();
+    const result = await store.dispatch(api.endpoints.ping.initiate(1));
+    expect(result.data).toBeDefined();
+    expect(refreshCalls).toBe(1);
+  });
+});

@@ -45,7 +45,11 @@ async function requestRefresh(dispatch) {
  */
 export function refreshSession(dispatch) {
   if (!inFlight) {
-    inFlight = requestRefresh(dispatch).finally(() => {
+    // The browser lock makes refreshes in different tabs take turns. The cookie is shared by all
+    // tabs and each refresh replaces it, so two at the same moment would reuse a revoked token.
+    const run = () => requestRefresh(dispatch);
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    inFlight = (locks ? locks.request("fnd-refresh-session", run) : run()).finally(() => {
       inFlight = null;
     });
   }

@@ -160,6 +160,15 @@ def test_me_needs_a_token_and_returns_the_user(api, user):
     response = client.get(ME)
     assert response.status_code == 200 and response.json()["email"] == "jane@example.com"
     assert "password" not in response.json()
+    assert response.json()["has_password"] is True
+
+
+def test_me_says_when_the_account_has_no_password(api, user):
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {login(api).json()['access']}")
+    user.set_unusable_password()
+    user.save(update_fields=["password"])
+    assert client.get(ME).json()["has_password"] is False
 
 
 def test_me_can_change_only_the_name(api, user):

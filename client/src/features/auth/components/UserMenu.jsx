@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSelector } from "react-redux";
+import { Link } from "react-router-dom";
 import { selectCurrentUser } from "../authSlice";
 import { useSignOut } from "../useSignOut";
 
@@ -81,6 +82,13 @@ export default function UserMenu() {
             <p className="truncate text-sm text-slate-600">{user.email}</p>
             <p className="mt-1 text-xs text-slate-500">{ROLE_LABELS[user.role] ?? user.role}</p>
           </div>
+          <Link
+            to="/profile"
+            onClick={() => setOpen(false)}
+            className="block rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+          >
+            Your account
+          </Link>
           <button
             type="button"
             onClick={() => {

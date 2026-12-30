@@ -19,6 +19,10 @@ class UserSerializer(serializers.ModelSerializer):
     """Serializer for the User model, including the related UserProfile."""
 
     profile = UserProfileSerializer(read_only=True)
+    has_password = serializers.SerializerMethodField()
+    
+    def get_has_password(self, user) -> bool:
+        return user.has_usable_password()
 
     class Meta:
         model = User
@@ -30,6 +34,7 @@ class UserSerializer(serializers.ModelSerializer):
             "is_email_verified",
             "created_at",
             "last_login",
+            "has_password",
             "profile",
         ]
         read_only_fields = fields

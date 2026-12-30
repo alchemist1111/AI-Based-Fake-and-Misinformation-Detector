@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatWait } from "./time";
+import { formatDate, formatWait } from "./time";
 
 describe("formatWait", () => {
   it.each([
@@ -15,5 +15,16 @@ describe("formatWait", () => {
     [-5, "0 seconds"],
   ])("%s seconds -> %s", (seconds, text) => {
     expect(formatWait(seconds)).toBe(text);
+  });
+});
+
+describe("formatDate", () => {
+  it("writes a day, a short month and a year", () => {
+    expect(formatDate("2026-03-05T12:00:00Z")).toBe("5 Mar 2026");
+  });
+
+  it("gives the fallback when there is no date", () => {
+    expect(formatDate(null)).toBe("Never");
+    expect(formatDate("", "Unknown")).toBe("Unknown");
   });
 });

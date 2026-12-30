@@ -63,7 +63,7 @@ describe("LoginPage", () => {
     server.use(http.post(LOGIN, () => HttpResponse.json({ access: "tok", user: account })));
     const { store } = renderApp("/login");
     await signIn();
-    expect(await screen.findByText("Signed in as jane@example.com")).toBeInTheDocument();
+    expect(await screen.findByText(/You are signed in as jane@example\.com/i)).toBeInTheDocument();
     expect(store.getState().auth).toMatchObject({ status: "authenticated", accessToken: "tok" });
   });
 

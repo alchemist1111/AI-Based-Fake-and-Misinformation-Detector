@@ -9,6 +9,7 @@ import TextField from "../../../components/ui/TextField";
 import TextLink from "../../../components/ui/TextLink";
 import { useRegisterMutation } from "../authApi";
 import AuthLayout from "../components/AuthLayout";
+import GoogleSignIn from "../google/GoogleSignIn";
 import PasswordRules from "../components/PasswordRules";
 import { validateRegister } from "../validators";
 
@@ -145,6 +146,7 @@ export default function RegisterPage() {
           Create account
         </Button>
       </form>
+      <GoogleSignIn text="signup_with" />
     </AuthLayout>
   );
 }

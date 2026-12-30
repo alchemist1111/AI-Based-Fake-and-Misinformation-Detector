@@ -6,18 +6,23 @@ const NAME = /^[\p{L}\p{M}]+(?:[ '.-][\p{L}\p{M}]+)*\.?$/u;
 
 export const isValidEmail = (value) => EMAIL.test(value.trim()) && value.trim().length <= 254;
 
+/** The message for a full name that cannot be used, or null when it is fine. */
+export function validateFullName(value) {
+  const name = value.trim().replace(/\s+/g, " ");
+  if (name.length < 2) return "Enter your full name (at least 2 characters).";
+  if (name.length > 100) return "Your name must be at most 100 characters.";
+  if (!NAME.test(name)) return "Use only letters, spaces, apostrophes, hyphens and full stops.";
+  return null;
+}
+
 /**
  * Checks the sign-up form before anything is sent. Returns { field: message } for each problem.
  * The server checks everything again, and also knows if the email is taken or the password is common.
  */
 export function validateRegister(values) {
   const errors = {};
-  const name = values.full_name.trim().replace(/\s+/g, " ");
-  if (name.length < 2) errors.full_name = "Enter your full name (at least 2 characters).";
-  else if (name.length > 100) errors.full_name = "Your name must be at most 100 characters.";
-  else if (!NAME.test(name)) {
-    errors.full_name = "Use only letters, spaces, apostrophes, hyphens and full stops.";
-  }
+    const nameProblem = validateFullName(values.full_name);
+  if (nameProblem) errors.full_name = nameProblem;
 
   if (!values.email.trim()) errors.email = "Enter your email address.";
   else if (!isValidEmail(values.email)) errors.email = "Enter a valid email address.";

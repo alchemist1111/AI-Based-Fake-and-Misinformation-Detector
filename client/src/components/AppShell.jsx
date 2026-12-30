@@ -1,5 +1,5 @@
 import { useSelector } from "react-redux";
-import { Link, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet } from "react-router-dom";
 import Alert from "./ui/Alert";
 import Logo from "./Logo";
 import { selectCurrentUser } from "../features/auth/authSlice";
@@ -24,6 +24,18 @@ export default function AppShell() {
             <span className="font-semibold text-slate-900">Fake News Detector</span>
           </Link>
           <nav aria-label="Main" className="flex items-center gap-2">
+            {(user.role === "admin" || user.role === "super_admin") && (
+              <NavLink
+                to="/admin/users"
+                className={({ isActive }) =>
+                  `rounded-lg px-3 py-2 text-sm font-medium ${
+                    isActive ? "bg-indigo-50 text-indigo-700" : "text-slate-700 hover:bg-slate-100"
+                  }`
+                }
+              >
+                Users
+              </NavLink>
+            )}
             <UserMenu />
           </nav>
         </div>
