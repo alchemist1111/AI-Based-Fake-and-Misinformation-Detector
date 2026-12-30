@@ -15,8 +15,12 @@ import ProfilePage from "../features/profile/ProfilePage";
 import InviteAdminPage from "../features/admin/InviteAdminPage";
 import UsersPage from "../features/admin/UsersPage";
 import AcceptInvitePage from "../features/auth/pages/AcceptInvitePage";
+import { useSignOutSync } from "../features/auth/useSignOutSync";
+
+
 
 export default function AppRoutes() {
+  useSignOutSync();
   return (
     <Routes>
       <Route element={<GuestRoute />}>

@@ -7,17 +7,20 @@ import SessionGate from "./features/auth/SessionGate";
 import { restoreSession } from "./features/auth/session";
 import "./index.css";
 import { store } from "./store";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 store.dispatch(restoreSession());
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <Provider store={store}>
-      <SessionGate>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
-      </SessionGate>
-    </Provider>
+    <ErrorBoundary>
+      <Provider store={store}>
+        <SessionGate>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </SessionGate>
+      </Provider>
+    </ErrorBoundary>
   </StrictMode>,
 );

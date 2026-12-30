@@ -4,9 +4,12 @@ import authReducer, { sessionEnded } from "../features/auth/authSlice";
 
 export function makeStore(preloadedState) {
   const listener = createListenerMiddleware();
-  // When a session ends, forget everything fetched for that person
+  // When a signed-in person's session ends, forget everything fetched for them. Finding out on a
+  // fresh page load that there is no session is different: nothing was fetched yet, and the page
+  // may already have started its own request (for example verifying an email), which must survive.
   listener.startListening({
-    actionCreator: sessionEnded,
+    predicate: (action, _state, previous) =>
+      sessionEnded.match(action) && previous.auth.status === "authenticated",
     effect: (_action, api) => api.dispatch(baseApi.util.resetApiState()),
   });
 

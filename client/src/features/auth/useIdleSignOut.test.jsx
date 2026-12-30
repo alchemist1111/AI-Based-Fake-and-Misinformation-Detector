@@ -6,6 +6,7 @@ import { server } from "../../tests/server";
 import { API, renderApp } from "../../tests/utils";
 import { idleMinutesFor } from "./idle";
 import { sessionStarted } from "./authSlice";
+import { ACTIVITY_KEY } from "./useIdleSignOut";
 
 const MINUTE = 60_000;
 
@@ -62,5 +63,23 @@ describe("idle sign-out", () => {
     expect(store.getState().auth.status).toBe("authenticated");
     await wait(6);
     expect(store.getState().auth.status).toBe("anonymous");
+  });
+    it("counts activity in another tab, so a tab left alone cannot end a session in use", async () => {
+    const { store } = open("user");
+    await wait(20);
+    localStorage.setItem(ACTIVITY_KEY, String(Date.now())); // another tab was used just now
+    await wait(20);
+    expect(store.getState().auth.status).toBe("authenticated"); // 40 minutes in, but only 20 quiet
+    await wait(12);
+    expect(store.getState().auth.status).toBe("anonymous");
+  });
+    it("still works when the browser will not let the tabs share anything", async () => {
+      const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      const { store } = open("admin");
+      await wait(16);
+      expect(store.getState().auth.status).toBe("anonymous");
+      blocked.mockRestore();
   });
 });

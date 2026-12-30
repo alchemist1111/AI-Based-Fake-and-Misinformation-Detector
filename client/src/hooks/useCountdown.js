@@ -17,6 +17,9 @@ export function useCountdown() {
     return () => clearInterval(timer);
   }, [endsAt]);
 
-  const start = useCallback((seconds) => setEndsAt(Date.now() + seconds * 1000), []);
+  const start = useCallback((seconds) => {
+    setRemaining(Math.ceil(seconds)); // at once, so the button is never briefly enabled
+    setEndsAt(Date.now() + seconds * 1000);
+  }, []);
   return { remaining, start };
 }
