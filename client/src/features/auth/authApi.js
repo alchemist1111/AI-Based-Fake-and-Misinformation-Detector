@@ -30,6 +30,20 @@ export const authApi = baseApi.injectEndpoints({
         dispatch(sessionEnded());
       },
     }),
+    googleNonce: build.mutation({
+      query: () => ({ url: "/auth/google/nonce/", method: "POST" }),
+    }),
+    googleLogin: build.mutation({
+      query: (body) => ({ url: "/auth/google/", method: "POST", body }),
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(sessionStarted(data));
+        } catch {
+          // the page shows the error
+        }
+      },
+    }),
     getMe: build.query({
         query: () => "/auth/me/",
         async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
@@ -90,4 +104,6 @@ export const {
   useRequestPasswordResetMutation,
   useConfirmPasswordResetMutation,
   useChangePasswordMutation,
+  useGoogleNonceMutation,
+  useGoogleLoginMutation,
 } = authApi;
