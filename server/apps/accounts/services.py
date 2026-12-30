@@ -160,10 +160,7 @@ def _google_attempt(claims, accept_terms, nonce, ip, user_agent):
     if claims.get("email_verified") is not True:
         _log(None, email, False, "google_email_unverified", ip, user_agent, google)
         return None, GOOGLE_EMAIL_UNVERIFIED
-    if not accept_terms:
-        _log(None, email, False, "terms_not_accepted", ip, user_agent, google)
-        restore_nonce(claims["nonce"])  # the same token is sent again with the terms
-        return None, TERMS_REQUIRED
+    
 
     user = User.objects.select_for_update().filter(google_subject=subject).first()
     if user is None:
@@ -172,6 +169,7 @@ def _google_attempt(claims, accept_terms, nonce, ip, user_agent):
     if user is None:
         if not accept_terms:
             _log(None, email, False, "terms_not_accepted", ip, user_agent, google)
+            restore_nonce(claims["nonce"])  # the same token is sent again with the terms
             return None, TERMS_REQUIRED
         user = User.objects.create_user(
             email,

@@ -259,12 +259,9 @@ MAILERS = {
             "use_ssl": env.bool('EMAIL_USE_SSL', default=False),
         },
     },
-    "console": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
-    },
 }
 
-EMAIL_DEFAULT_FROM_EMAIL = env('EMAIL_DEFAULT_FROM_EMAIL', default="Auth Service <no-reply@localhost>")
+EMAIL_DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', default="Fake News Detector <no-reply@example.com>")
 
 # Social login configuration
 GOOGLE_OAUTH_CLIENT_ID = env("GOOGLE_OAUTH_CLIENT_ID", default="")
