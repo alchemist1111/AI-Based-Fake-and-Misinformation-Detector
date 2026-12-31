@@ -1,5 +1,5 @@
 from rest_framework import serializers
-
+from apps.accounts.models import Role, SignInLog
 from .services import PERIOD_CHOICES
 
 
@@ -60,3 +60,79 @@ class DashboardStatsSerializer(serializers.Serializer):
     sign_ins = SignInDaySerializer(many=True)
     sign_in_methods = _counts()
     failure_reasons = FailureReasonSerializer(many=True)
+
+
+#  Audit log 
+
+class AuditQuerySerializer(serializers.Serializer):
+    """The filters, search and order of the audit log. Bad values are a 400, not ignored."""
+
+    ORDERINGS = ("created_at",)
+
+    search = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    event = serializers.ChoiceField(choices=SignInLog.Event.choices, required=False)
+    method = serializers.ChoiceField(choices=SignInLog.Method.choices, required=False)
+    success = serializers.ChoiceField(choices=["true", "false"], required=False)
+    reason = serializers.CharField(required=False, max_length=30)
+    user = serializers.UUIDField(required=False)
+    ip = serializers.IPAddressField(required=False)
+    date_from = serializers.DateField(required=False)
+    date_to = serializers.DateField(required=False)
+    ordering = serializers.CharField(required=False, default="-created_at")
+
+    def validate_ordering(self, value):
+        if value.lstrip("-") not in self.ORDERINGS:
+            raise serializers.ValidationError("Order by created_at, newest or oldest first.")
+        return value
+
+    def validate_ip(self, value):
+        # Addresses are shown to the super admin only, so only the super admin may search them
+        request = self.context.get("request")
+        if not (request and request.user.role == Role.SUPER_ADMIN):
+            raise serializers.ValidationError("Only the super admin can filter by address.")
+        return value
+
+    def validate(self, attrs):
+        start, end = attrs.get("date_from"), attrs.get("date_to")
+        if start and end and start > end:
+            raise serializers.ValidationError({"date_to": "This date is before the start date."})
+        return attrs
+
+
+class AuditPersonSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    email = serializers.EmailField()
+    full_name = serializers.CharField()
+
+
+class AuditEntrySerializer(serializers.ModelSerializer):
+    """One log entry as administrators see it: no network address, no browser details."""
+
+    event_label = serializers.CharField(source="get_event_display", read_only=True)
+    user = AuditPersonSerializer(read_only=True, allow_null=True)
+    actor = AuditPersonSerializer(read_only=True, allow_null=True)
+
+    class Meta:
+        model = SignInLog
+        fields = [
+            "id",
+            "created_at",
+            "event",
+            "event_label",
+            "method",
+            "success",
+            "failure_reason",
+            "detail",
+            "email_attempted",
+            "user",
+            "actor",
+        ]
+        read_only_fields = fields
+
+
+class AuditEntryFullSerializer(AuditEntrySerializer):
+    """The same, with the network address and browser, for the super admin."""
+
+    class Meta(AuditEntrySerializer.Meta):
+        fields = AuditEntrySerializer.Meta.fields + ["ip_address", "user_agent"]
+        read_only_fields = fields
