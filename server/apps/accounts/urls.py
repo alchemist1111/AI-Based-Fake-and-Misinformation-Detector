@@ -24,6 +24,9 @@ urlpatterns = [
     path("users/", views.UserListView.as_view(), name="user-list"),
     path("users/<uuid:pk>/", views.UserDetailView.as_view(), name="user-detail"),
     path("users/<uuid:pk>/status/", views.UserStatusView.as_view(), name="user-status"),
+    path("users/<uuid:pk>/unlock/", views.UserUnlockView.as_view(), name="user-unlock"),
+    path("users/<uuid:pk>/end-sessions/", views.UserEndSessionsView.as_view(), name="user-end-sessions",),
+    path("users/<uuid:pk>/resend-invite/", views.UserResendInviteView.as_view(), name="user-resend-invite",),
     
     path("admin/invite/", views.InviteAdminView.as_view(), name="admin-invite"),
     path("admin/accept-invite/", views.AcceptInviteView.as_view(), name="admin-accept-invite"),
