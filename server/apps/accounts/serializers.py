@@ -61,6 +61,14 @@ class AdminUserSerializer(UserSerializer):
         read_only_fields = fields
 
 
+class AccountActionResultSerializer(serializers.Serializer):
+    """The answer to unlock, end sessions and resend invitation: a message and the account."""
+
+    message = serializers.CharField()
+    user = AdminUserSerializer()
+    sessions_ended = serializers.IntegerField(required=False)  # only when sessions were ended        
+
+
 class UserUpdateSerializer(serializers.ModelSerializer):
     """Serializer for updating user information."""
 

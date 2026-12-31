@@ -156,6 +156,9 @@ class SignInLog(models.Model):
         ACCESS_DENIED = "access_denied", "Access refused"
         STATUS_CHANGED = "status_changed", "Account status changed"
         AUDIT_EXPORTED = "audit_exported", "Audit log exported"
+        ACCOUNT_UNLOCKED = "account_unlocked", "Account unlocked"
+        SESSIONS_ENDED = "sessions_ended", "Sessions ended"
+        INVITE_RESENT = "invite_resent", "Admin invitation resent"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="sign_in_logs")

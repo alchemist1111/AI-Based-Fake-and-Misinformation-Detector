@@ -24,6 +24,7 @@ from .models import (
 )
 from .serializers import (
     AcceptInviteSerializer,
+    AccountActionResultSerializer,
     AdminUserSerializer,
     GoogleLoginSerializer,
     InviteAdminSerializer,
@@ -39,7 +40,11 @@ from .serializers import (
     UserUpdateSerializer,
     VerifyEmailSerializer,
 )
-from .throttles import PasswordResetAccountThrottle, ResendVerificationThrottle
+from .throttles import (
+    AdminActionThrottle,
+    PasswordResetAccountThrottle, 
+    ResendVerificationThrottle
+)
 from .pagination import UserPagination
 from .permissions import IsAdminRole, IsSuperAdmin, record_denied
 
@@ -511,3 +516,71 @@ class UserStatusView(APIView):
             target, serializer.validated_data["status"], request.user, ip, user_agent
         )
         return Response(AdminUserSerializer(target).data)
+
+
+#  Account actions for admins
+
+
+class AccountActionView(APIView):
+    """Base for the actions an administrator can take on another account.
+       - The same rules as for suspending: an admin can act on ordinary users, only the super admin
+         can act on admins, and nobody can act on their own account or the super admin's. 
+       - Refusals are recorded in the log. Subclasses fill in `perform`.
+    """
+
+    permission_classes = [IsAdminRole]
+    throttle_classes = [AdminActionThrottle]
+
+    def perform(self, request, target, ip, user_agent) -> dict:
+        raise NotImplementedError
+
+    def post(self, request, pk):
+        target = get_object_or_404(User, pk=pk)
+        try:
+            services.check_can_manage(request.user, target)
+        except services.StatusChangeError as error:
+            record_denied(request, error.code)
+            return _error(error.message, error.code, status.HTTP_403_FORBIDDEN)
+        ip, user_agent = _client(request)
+        try:
+            with transaction.atomic():
+                result = self.perform(request, target, ip, user_agent)
+        except services.StatusChangeError as error:
+            return _error(error.message, error.code, status.HTTP_400_BAD_REQUEST)
+        return Response(AccountActionResultSerializer(result).data)
+
+
+class UserUnlockView(AccountActionView):
+    """Lets someone back in who was locked out after too many wrong passwords."""
+
+    def perform(self, request, target, ip, user_agent):
+        target = services.unlock_account(target, request.user, ip, user_agent)
+        return {"message": f"{target.email} can sign in again.", "user": target}
+
+
+class UserEndSessionsView(AccountActionView):
+    """Signs the person out on every device. They can sign in again with their password."""
+
+    def perform(self, request, target, ip, user_agent):
+        count = services.end_sessions(target, request.user, ip, user_agent)
+        return {
+            "message": f"{target.email} has been signed out everywhere.",
+            "user": target,
+            "sessions_ended": count,
+        }
+
+
+class UserResendInviteView(AccountActionView):
+    """Sends a new invitation to an admin who has not accepted yet. The old link stops working.
+       - Only the super admin can invite, so only the super admin can send it again.
+    """
+
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [AdminActionThrottle, ScopedRateThrottle]
+    throttle_scope = "admin_invite"  # shares the limit of the first invitation
+
+    def perform(self, request, target, ip, user_agent):
+        services.check_can_resend_invite(target)
+        services.log_invite_resent(target, request.user, ip, user_agent)
+        queue_email(tasks.send_admin_invite_email, str(target.id), request.user.full_name)
+        return {"message": f"A new invitation has been sent to {target.email}.", "user": target}

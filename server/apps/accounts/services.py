@@ -280,3 +280,64 @@ def set_user_status(target, new_status, actor, ip=None, user_agent=""):
             detail=f"{old} -> {new_status}",
         )
     return target
+
+
+def unlock_account(target, actor, ip=None, user_agent=""):
+    """Clear a lockout and the count of failed attempts, so the person can try again at once.
+       - Raises StatusChangeError("not_locked") if there is nothing to clear.
+    """
+    with transaction.atomic():
+        target = User.objects.select_for_update().get(pk=target.pk)
+        if not (target.is_locked or target.failed_login_count):
+            raise StatusChangeError("not_locked", "This account is not locked.")
+        target.failed_login_count = 0
+        target.locked_until = None
+        target.save(update_fields=["failed_login_count", "locked_until"])
+        log_event(
+            target,
+            target.email,
+            SignInLog.Event.ACCOUNT_UNLOCKED,
+            ip,
+            user_agent,
+            actor=actor,
+        )
+    return target
+
+
+def end_sessions(target, actor, ip=None, user_agent=""):
+    """Sign the person out everywhere: every refresh token is cancelled.
+       - A page that is already open keeps working until its access token expires (15 minutes at the
+         most), then cannot renew it. 
+      - Returns the number of sessions that were ended.
+    """
+    with transaction.atomic():
+        count = tokens.revoke_all_refresh_tokens(target)
+        log_event(
+            target,
+            target.email,
+            SignInLog.Event.SESSIONS_ENDED,
+            ip,
+            user_agent,
+            actor=actor,
+            detail=f"{count} session{'' if count == 1 else 's'}",
+        )
+    return count
+
+
+def check_can_resend_invite(target):
+    """Only an invited admin who has not set a password yet can be sent a new invitation."""
+    if not target.is_pending_invite:
+        raise StatusChangeError(
+            "not_pending_invite", "This account has no invitation waiting to be accepted."
+        )
+
+
+def log_invite_resent(target, actor, ip=None, user_agent=""):
+    log_event(
+        target,
+        target.email,
+        SignInLog.Event.INVITE_RESENT,
+        ip,
+        user_agent,
+        actor=actor,
+    )
