@@ -1,4 +1,7 @@
 from datetime import datetime, time, timedelta
+from django.db import transaction
+from apps.accounts import services as account_services
+from apps.common.models import SystemSettings
 
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
@@ -98,3 +101,34 @@ def build_stats(period_days):
             {"reason": row["failure_reason"], "count": row["n"]} for row in failures
         ],
     }
+
+
+def update_system_settings(changes: dict, actor, ip=None, user_agent=""):
+    """Save new values and record who changed what. 
+       - Returns (settings, names of those changed).
+       - A value that is the same as before is not a change. If nothing changes, nothing is saved
+         and nothing is recorded.
+    """
+    with transaction.atomic():
+        current = SystemSettings.objects.select_for_update().get_or_create(pk=1)[0]
+        changed = []
+        notes = []
+        for name, value in changes.items():
+            before = getattr(current, name)
+            if before != value:
+                setattr(current, name, value)
+                changed.append(name)
+                notes.append(f"{name} {before} to {value}")
+        if changed:
+            current.updated_by = actor
+            current.save()
+            account_services.log_event(
+                actor,
+                actor.email,
+                SignInLog.Event.SETTINGS_CHANGED,
+                ip,
+                user_agent,
+                actor=actor,
+                detail="; ".join(notes),
+            )
+    return current, changed    

@@ -5,6 +5,7 @@ from celery import Task, shared_task
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
+from apps.common.models import SystemSettings
 
 from . import tokens
 from .models import User, SignInLog
@@ -54,7 +55,7 @@ def send_verification_email(self, user_id: str) -> None:
         user.email,
         "Verify your email address",
         "verify_email",
-        {"name": user.full_name, "link": _link("verify-email", raw), "hours": 24},
+        {"name": user.full_name, "link": _link("verify-email", raw), "hours": SystemSettings.load().verification_link_hours},
     )
 
 
@@ -73,7 +74,7 @@ def send_password_reset_email(self, user_id: str) -> None:
         user.email,
         "Reset your password",
         "reset_password",
-        {"name": user.full_name, "link": _link("reset-password", raw), "minutes": 60},
+        {"name": user.full_name, "link": _link("reset-password", raw), "minutes": SystemSettings.load().reset_link_minutes},
     )
 
 # Celery task for sending password changed email
@@ -103,7 +104,7 @@ def send_admin_invite_email(self, user_id: str, invited_by_name: str) -> None:
             "name": user.full_name,
             "invited_by": invited_by_name,
             "link": _link("accept-invite", raw),
-            "hours": 72,
+            "hours": SystemSettings.load().invite_link_hours,
         },
     )
 
@@ -118,7 +119,7 @@ def purge_old_tokens() -> int:
 
 @shared_task
 def purge_old_sign_in_logs() -> int:
-    cutoff = timezone.now() - settings.SIGN_IN_LOG_RETENTION
+    cutoff = timezone.now() - SystemSettings.load().log_retention
     deleted = SignInLog.objects.filter(created_at__lt=cutoff).delete()[0]
     logger.info("Deleted %s old sign-in log rows", deleted)
     return deleted

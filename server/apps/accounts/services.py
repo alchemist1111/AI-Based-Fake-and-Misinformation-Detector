@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-
+from apps.common.models import SystemSettings
 from .models import SignInLog, Status, User
 from . import tokens
 from .google import (
@@ -24,11 +24,16 @@ class SignInError(Exception):
 
 
 INVALID = SignInError("invalid_credentials", "The email or password is incorrect.", 401)
-LOCKED = SignInError(
-    "account_locked",
-    "Too many failed attempts. Please try again in 15 minutes.",
-    429,
-)
+
+
+def locked_error(minutes: int) -> SignInError:
+    word = "minute" if minutes == 1 else "minutes"
+    return SignInError(
+        "account_locked",
+        f"Too many failed attempts. Please try again in {minutes} {word}.",
+        429,
+    )
+    
 NOT_VERIFIED = SignInError(
     "email_not_verified",
     "Please verify your email address first. You can ask for a new verification email.",
@@ -55,7 +60,7 @@ def _log(user, email, success, reason, ip, user_agent, method=SignInLog.Method.P
 
 def _attempt(email, password, ip, user_agent):
     """Returns (user, None) on success or (None, error). 
-      - Never raises, so the log and the failure count are saved even when the attempt fails.
+       - Never raises, so the log and the failure count are saved even when the attempt fails.
     """
     now = timezone.now()
     user = User.objects.select_for_update().filter(email=email).first()
@@ -67,16 +72,18 @@ def _attempt(email, password, ip, user_agent):
 
     if user.is_locked:
         _log(user, email, False, "locked", ip, user_agent)
-        return None, LOCKED
+        remaining = max(1, -(-int((user.locked_until - now).total_seconds()) // 60))
+        return None, locked_error(remaining)
 
     if not user.check_password(password):
         user.failed_login_count += 1
-        if user.failed_login_count >= settings.LOGIN_MAX_FAILURES:
+        rules = SystemSettings.load()
+        if user.failed_login_count >= rules.login_max_failures:
             user.failed_login_count = 0
-            user.locked_until = now + settings.LOGIN_LOCK_DURATION
+            user.locked_until = now + rules.lock_duration
             user.save(update_fields=["failed_login_count", "locked_until"])
             _log(user, email, False, "locked_out", ip, user_agent)  # the lock event
-            return None, LOCKED
+            return None, locked_error(rules.login_lock_minutes)
         user.save(update_fields=["failed_login_count"])
         _log(user, email, False, "wrong_password", ip, user_agent)
         return None, INVALID

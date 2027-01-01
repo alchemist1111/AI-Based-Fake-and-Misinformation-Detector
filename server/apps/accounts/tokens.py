@@ -2,6 +2,7 @@ import hashlib
 import secrets
 
 from django.conf import settings
+from apps.common.models import SystemSettings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -55,17 +56,19 @@ def consume_one_time_token(model, raw: str):
 
 # Email verification token functions
 def create_verification_token(user) -> str:
-    return create_one_time_token(EmailVerificationToken, user, settings.VERIFICATION_TOKEN_LIFETIME)
+    return create_one_time_token(
+        EmailVerificationToken, user, SystemSettings.load().verification_lifetime
+    )
 
 
 # Password reset token functions
 def create_reset_token(user) -> str:
-    return create_one_time_token(PasswordResetToken, user, settings.PASSWORD_RESET_TOKEN_LIFETIME)
+    return create_one_time_token(PasswordResetToken, user, SystemSettings.load().reset_lifetime)
 
 
 # Admin invite token functions
 def create_invite_token(user) -> str:
-    return create_one_time_token(AdminInviteToken, user, settings.ADMIN_INVITE_TOKEN_LIFETIME)
+    return create_one_time_token(AdminInviteToken, user, SystemSettings.load().invite_lifetime)
 
 
 # Purge old tokens function
@@ -79,12 +82,15 @@ def purge_old_tokens() -> int:
 
 
 # JWT login tokens management functions
+def refresh_lifetime(role: str):
+    """How long someone can be inactive before they must sign in again (a system setting)."""
+    return SystemSettings.load().session_lifetime(role)
 
 # Issue a new access and refresh token pair function
 def issue_login_tokens(user) -> dict:
     """A new access and refresh token pair. The refresh lifetime depends on the user's role."""
     refresh = RefreshToken.for_user(user)
-    refresh.set_exp(lifetime=settings.REFRESH_TOKEN_LIFETIME_BY_ROLE[user.role])
+    refresh.set_exp(lifetime=refresh_lifetime(user.role))
     refresh["role"] = user.role
     access = refresh.access_token
     access["role"] = user.role

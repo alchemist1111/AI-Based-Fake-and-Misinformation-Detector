@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from apps.accounts.models import Role, SignInLog
 from .services import PERIOD_CHOICES
+from apps.common.models import SystemSettings
 
 
 class StatsQuerySerializer(serializers.Serializer):
@@ -136,3 +137,43 @@ class AuditEntryFullSerializer(AuditEntrySerializer):
     class Meta(AuditEntrySerializer.Meta):
         fields = AuditEntrySerializer.Meta.fields + ["ip_address", "user_agent"]
         read_only_fields = fields
+
+
+class SystemSettingsSerializer(serializers.ModelSerializer):
+    """The editable limits, with the allowed range and factory value of each, so a form can show them. 
+       - Used to read the settings and to change some of them with PATCH.
+    """
+
+    updated_by = AuditPersonSerializer(read_only=True, allow_null=True)
+    limits = serializers.SerializerMethodField()
+    defaults = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SystemSettings
+        fields = [*SystemSettings.LIMITS, "updated_at", "updated_by", "limits", "defaults"]
+        read_only_fields = ["updated_at", "updated_by", "limits", "defaults"]
+
+    def get_limits(self, obj) -> dict:
+        return {name: {"min": low, "max": high} for name, (low, high) in obj.LIMITS.items()}
+
+    def get_defaults(self, obj) -> dict:
+        return obj.factory_values()
+
+    def validate(self, data):
+        unknown = sorted(set(self.initial_data) - set(SystemSettings.LIMITS))
+        if unknown:
+            raise serializers.ValidationError(f"These are not settings: {', '.join(unknown)}.")
+        if not data:
+            raise serializers.ValidationError("Send at least one setting to change.")
+        # Administrators sign out sooner than users, so their time cannot be the longer one
+        users = data.get("session_minutes_user", self.instance.session_minutes_user)
+        admins = data.get("session_minutes_admin", self.instance.session_minutes_admin)
+        if admins > users:
+            raise serializers.ValidationError(
+                {
+                    "session_minutes_admin": (
+                        "Administrators cannot stay signed in longer than users."
+                    )
+                }
+            )
+        return data        

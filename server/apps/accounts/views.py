@@ -141,7 +141,7 @@ def _set_refresh_cookie(response, user, refresh: str) -> None:
     response.set_cookie(
         settings.REFRESH_COOKIE_NAME,
         refresh,
-        max_age=int(settings.REFRESH_TOKEN_LIFETIME_BY_ROLE[user.role].total_seconds()),
+        max_age=int(tokens.refresh_lifetime(user.role).total_seconds()),
         path=settings.REFRESH_COOKIE_PATH,
         httponly=True, 
         secure=not settings.DEBUG,
